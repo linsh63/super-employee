@@ -1,0 +1,250 @@
+export type RoleType = 'new_hire' | 'project_owner' | 'project_member';
+
+export interface UserProfile {
+  id: string;
+  name: string;
+  title: string;
+  department: string;
+  avatarText: string;
+  avatarTone: 'pine' | 'terracotta' | 'slate';
+  roleType: RoleType;
+  accessibleProjectIds: string[];
+  ownedProjectIds: string[];
+}
+
+export interface AuthSession {
+  token: string;
+  user: UserProfile;
+}
+
+export interface ProjectSpace {
+  id: string;
+  name: string;
+  code: string;
+  isGeneral?: boolean;
+  description: string;
+  badgeTone: 'neutral' | 'pine' | 'terracotta' | 'slate';
+}
+
+export type AnswerStatus =
+  | 'answered'
+  | 'needs_clarification'
+  | 'pending_confirmation'
+  | 'insufficient_evidence'
+  | 'private_delivery';
+
+export type CitationTargetType = 'group_message' | 'document' | 'meeting';
+
+export interface EvidenceCitation {
+  id: string;
+  targetType: CitationTargetType;
+  targetId: string;
+  anchorId?: string;
+  sourceTitle: string;
+  snippet: string;
+  sourceStage?: 'confirmed_decision' | 'published_document';
+  projectName?: string;
+  docVersion?: string;
+}
+
+export interface RegressionComparison {
+  id: string;
+  decisionId: string;
+  ruleTitle: string;
+  sampleQuestion: string;
+  beforeAnswer: {
+    content: string;
+    versionLabel: string;
+    citations: EvidenceCitation[];
+  };
+  afterAnswer: {
+    content: string;
+    versionLabel: string;
+    citations: EvidenceCitation[];
+  };
+  verifiedAt: string;
+}
+
+export type AiSessionCategory = 'general' | 'private_delivery' | 'regression';
+
+export interface AiMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
+  originTag?: string;
+  isPending?: boolean;
+  taskId?: string;
+  answerStatus?: AnswerStatus;
+  citations?: EvidenceCitation[];
+  regression?: RegressionComparison;
+}
+
+export interface AiSession {
+  id: string;
+  title: string;
+  category: AiSessionCategory;
+  projectLabel?: string;
+  updatedAt: string;
+  ownerUserId: string;
+  messages: AiMessage[];
+}
+
+export type GroupMessageKind =
+  | 'user_text'
+  | 'bot_pending'
+  | 'bot_public_answer'
+  | 'bot_redacted_notice'
+  | 'bot_change_hint';
+
+export interface GroupMessage {
+  id: string;
+  groupId: string;
+  senderId: string;
+  senderName: string;
+  senderAvatarText?: string;
+  isBot: boolean;
+  kind: GroupMessageKind;
+  content: string;
+  createdAt: string;
+  taskId?: string;
+  answerStatus?: AnswerStatus;
+  citations?: EvidenceCitation[];
+  /**
+   * 仅当 kind === 'bot_redacted_notice' 时存在。
+   * 严格禁止在此对象中携带敏感项目名或文档标题，杜绝侧信道泄露。
+   */
+  redactedMeta?: {
+    requesterUserId: string;
+    targetAiSessionId: string;
+  };
+  linkedDecisionId?: string;
+}
+
+export interface GroupChat {
+  id: string;
+  name: string;
+  projectIds: string[];
+  projectTag: string;
+  memberIds: string[];
+  memberCount: number;
+  unreadCount: number;
+  botName: string;
+  lastMessagePreview: string;
+  lastActiveAt: string;
+  messages: GroupMessage[];
+}
+
+export type DecisionKind = 'owner_approval' | 'member_ack';
+export type DecisionStatus = 'pending' | 'approved' | 'rejected' | 'acknowledged';
+
+export interface AffectedDocRef {
+  docId: string;
+  docTitle: string;
+  targetVersion: string;
+}
+
+export interface PendingDecision {
+  id: string;
+  kind: DecisionKind;
+  projectId: string;
+  projectName: string;
+  title: string;
+  summary: string;
+  changeSource: {
+    channel: 'group_chat' | 'meeting' | 'document' | 'external';
+    channelLabel: string;
+    citation: EvidenceCitation;
+  };
+  status: DecisionStatus;
+  targetUserIds: string[];
+  affectedDocs: AffectedDocRef[];
+  regressionSessionId?: string;
+  createdAt: string;
+  resolvedAt?: string;
+}
+
+export type DocLifecycleStatus = 'active' | 'pending_review' | 'outdated';
+
+export interface DocFolder {
+  id: string;
+  name: string;
+  projectId: string;
+  parentId: string | null;
+}
+
+export interface DocumentItem {
+  id: string;
+  folderId: string;
+  projectId: string;
+  title: string;
+  content: string;
+  lifecycleStatus: DocLifecycleStatus;
+  version: string;
+  visibilityLabel: string;
+  ingestState: 'ready' | 'processing';
+  lastRevisedByBotNote?: string;
+  updatedAt: string;
+}
+
+export interface MeetingItem {
+  id: string;
+  projectId: string;
+  projectName: string;
+  title: string;
+  heldAt: string;
+  durationLabel: string;
+  participants: string[];
+  minutesState: 'not_generated' | 'generating' | 'generated';
+  rawTranscript: string;
+  minutesFile?: {
+    summary: string;
+    keyDecisions: Array<{ id: string; text: string }>;
+    actionItems: Array<{ id: string; owner: string; text: string }>;
+    extractedDecisionIds: string[];
+  };
+}
+
+export interface ExternalChannelBinding {
+  id: string;
+  platform: 'feishu' | 'wechat' | 'qq' | 'external_meeting';
+  platformLabel: string;
+  accountName: string;
+  connected: boolean;
+  mappedProjectId: string;
+  mappedProjectName: string;
+  channelName: string;
+  capabilities: {
+    inboundSync: boolean;
+    outboundQa: boolean;
+    outboundFileSend: boolean;
+  };
+  lastSyncAt: string;
+}
+
+export type DelegationLevel = 'strict_confirm' | 'tiered_auto' | 'progressive_trusted';
+
+export interface AutomationMemoryPolicy {
+  delegationLevel: DelegationLevel;
+  memoryAdaptationSummary: string;
+  autoApplyLowRiskDocs: boolean;
+  digestFrequency: 'daily' | 'weekly' | 'off';
+  enabledMemoryProjectIds: string[];
+}
+
+export type AsyncTaskType =
+  | 'ai_qa'
+  | 'group_change_detect'
+  | 'doc_ingest'
+  | 'meeting_minutes_gen'
+  | 'owner_confirm_patrol';
+
+export interface AsyncTaskRecord {
+  id: string;
+  type: AsyncTaskType;
+  label: string;
+  silent?: boolean;
+  status: 'queued' | 'running' | 'completed' | 'failed';
+  createdAt: string;
+  completedAt?: string;
+}

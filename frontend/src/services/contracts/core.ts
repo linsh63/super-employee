@@ -1,0 +1,59 @@
+import type {
+  AiSession,
+  AuthSession,
+  DocFolder,
+  DocumentItem,
+  GroupChat,
+  MeetingItem,
+  PendingDecision,
+  ProjectSpace,
+  UserProfile,
+} from '@/types/domain';
+
+/**
+ * 核心实连区服务契约（Core Contracts）
+ * 后续对接 Python FastAPI 后端时，仅替换此契约对应的 ApiService 实现即可，UI 组件零改动。
+ */
+export interface IAuthService {
+  listDemoUsers(): Promise<UserProfile[]>;
+  bootstrapSession(preferredRoleId?: string): Promise<AuthSession>;
+  switchDemoUser(userId: string): Promise<AuthSession>;
+  loginWithCredentials(username: string, password: string): Promise<AuthSession>;
+  logout(): Promise<void>;
+}
+
+export interface IWorkspaceService {
+  listProjects(userId: string): Promise<ProjectSpace[]>;
+}
+
+export interface IChatService {
+  listSessions(userId: string): Promise<AiSession[]>;
+  listOnboardingPrompts(userId: string): Promise<Array<{ id: string; tag: string; prompt: string }>>;
+}
+
+export interface IMessageService {
+  listGroups(userId: string): Promise<GroupChat[]>;
+}
+
+export interface IDecisionService {
+  listDecisions(userId: string): Promise<PendingDecision[]>;
+}
+
+export interface IDocumentService {
+  listFolders(userId: string): Promise<DocFolder[]>;
+  listDocuments(userId: string): Promise<DocumentItem[]>;
+}
+
+export interface IMeetingService {
+  listMeetings(userId: string): Promise<MeetingItem[]>;
+}
+
+export interface ICoreServices {
+  auth: IAuthService;
+  workspace: IWorkspaceService;
+  chat: IChatService;
+  messages: IMessageService;
+  decisions: IDecisionService;
+  documents: IDocumentService;
+  meetings: IMeetingService;
+}
