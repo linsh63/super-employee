@@ -280,7 +280,54 @@ export interface AsyncTaskRecord {
   completedAt?: string;
 }
 
-/** 团队空间（Space）统一事实条目模型：天然混排、无审核状态流，仅保留可见性边界与团队/个人两类标签 */
+/** 团队与项目权限管理模型（Team -> Project -> 绑定外部群聊） */
+export type TeamRole = 'owner' | 'admin' | 'member';
+export type ExternalGroupPlatform = 'feishu' | 'wechat' | 'qq';
+
+export interface TeamMember {
+  userId: string;
+  name: string;
+  title: string;
+  avatarText: string;
+  avatarColor: 'primary' | 'secondary' | 'success' | 'info' | 'discovery' | 'danger';
+  role: TeamRole;
+  joinedAt: string;
+}
+
+export interface ExternalGroupBinding {
+  id: string;
+  platform: ExternalGroupPlatform;
+  platformLabel: string;
+  groupName: string;
+  memberCount: number;
+  /** 群内关联到的本系统团队成员 userId 列表 */
+  memberUserIds: string[];
+  /** true 表示跨项目/多项目群，仅同步记录，不具备单一项目权限效力 */
+  isMultiProject: boolean;
+}
+
+export interface TeamProject {
+  id: string;
+  teamId: string;
+  name: string;
+  description?: string;
+  /** 绑定的专属外部群聊 ID（仅允许绑定 isMultiProject === false 的单项目群） */
+  boundGroupIds: string[];
+  createdAt: string;
+}
+
+export interface TeamWorkspace {
+  id: string;
+  name: string;
+  inviteCode: string;
+  description?: string;
+  members: TeamMember[];
+  projects: TeamProject[];
+  externalGroups: ExternalGroupBinding[];
+  createdAt: string;
+}
+
+/** 团队空间（Space）统一事实条目模型：天然混排、无审核状态流，Project 决定可见范围，Tag 为个人标签 */
 export type SpaceItemType = 'document' | 'meeting' | 'group_chat';
 export type SpaceSourceKind = 'manual' | 'upload' | 'external_auto';
 export type SpaceTagScope = 'team' | 'personal';
@@ -292,17 +339,19 @@ export interface SpaceTagGroups {
 
 export interface SpaceItem {
   id: string;
+  /** 所属团队 ID */
+  teamId: string;
   type: SpaceItemType;
   title: string;
   content: string;
-  /** 静默权限边界（后端按当前用户可见范围过滤，前端默认不按项目隔离展示） */
+  /** 兼容历史字段（主权限过滤由 teamId + tags 项目边界决定） */
   projectId: string;
-  /** 团队共享标签 */
+  /** 关联的 Project 列表：空数组表示团队全员可见（通用资料）；非空表示参与其中任一项目的成员可见 */
   tags: string[];
-  /** 个人私有标签 */
+  /** 个人私有标签（不影响可见范围权限） */
   personalTags: string[];
   sourceKind: SpaceSourceKind;
-  /** 贡献者或自动同步来源名称，例如「沈明远」「飞书群 · 自动写入」 */
+  /** 贡献者或自动同步来源名称，例如「沈明远」「飞书群同步」 */
   authorName: string;
   authorAvatarText: string;
   authorAvatarColor: 'primary' | 'secondary' | 'success' | 'info' | 'discovery' | 'danger';

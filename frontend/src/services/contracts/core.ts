@@ -11,6 +11,9 @@ import type {
   SpaceItem,
   SpaceTagGroups,
   SpaceTagScope,
+  TeamProject,
+  TeamRole,
+  TeamWorkspace,
   UserProfile,
 } from '@/types/domain';
 
@@ -59,14 +62,40 @@ export interface IMeetingService {
   listMeetings(userId: string): Promise<MeetingItem[]>;
 }
 
+export interface ITeamService {
+  listTeams(userId: string): Promise<TeamWorkspace[]>;
+  createTeam(params: {
+    userId: string;
+    name: string;
+    description?: string;
+  }): Promise<TeamWorkspace>;
+  joinTeam(params: { userId: string; inviteCode: string }): Promise<TeamWorkspace>;
+  renameTeam(teamId: string, name: string): Promise<void>;
+  updateMemberRole(
+    teamId: string,
+    targetUserId: string,
+    role: Extract<TeamRole, 'admin' | 'member'>,
+  ): Promise<void>;
+  removeMember(teamId: string, targetUserId: string): Promise<void>;
+  createProject(
+    teamId: string,
+    params: { name: string; description?: string; boundGroupIds: string[] },
+  ): Promise<TeamProject>;
+  renameProject(teamId: string, projectId: string, name: string): Promise<void>;
+  updateProjectGroups(teamId: string, projectId: string, boundGroupIds: string[]): Promise<void>;
+  deleteProject(teamId: string, projectId: string): Promise<void>;
+}
+
 export interface ISpaceService {
-  listItems(userId: string): Promise<SpaceItem[]>;
-  listTags(userId: string): Promise<SpaceTagGroups>;
+  listItems(userId: string, teamId: string): Promise<SpaceItem[]>;
+  listTags(userId: string, teamId: string): Promise<SpaceTagGroups>;
+  findItemTeamId(itemId: string): Promise<string | null>;
   createTag(tag: string, scope: SpaceTagScope): Promise<string>;
   renameTag(oldTag: string, newTag: string, scope: SpaceTagScope): Promise<void>;
   deleteTag(tag: string, scope: SpaceTagScope): Promise<void>;
   createDocument(params: {
     userId: string;
+    teamId: string;
     title: string;
     content: string;
     tags?: string[];
@@ -74,6 +103,7 @@ export interface ISpaceService {
   }): Promise<SpaceItem>;
   uploadFile(params: {
     userId: string;
+    teamId: string;
     fileName: string;
     content: string;
     sizeBytes: number;
@@ -97,6 +127,7 @@ export interface ISpaceService {
 export interface ICoreServices {
   auth: IAuthService;
   workspace: IWorkspaceService;
+  team: ITeamService;
   chat: IChatService;
   messages: IMessageService;
   decisions: IDecisionService;

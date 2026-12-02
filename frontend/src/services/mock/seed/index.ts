@@ -9,6 +9,7 @@ import type {
   PendingDecision,
   ProjectSpace,
   SpaceItem,
+  TeamWorkspace,
   UserProfile,
 } from '@/types/domain';
 
@@ -26,7 +27,7 @@ export const SEED_USERS: UserProfile[] = [
     avatarText: '林',
     avatarTone: 'pine',
     roleType: 'new_hire',
-    accessibleProjectIds: ['general', 'proj-xinghe'],
+    accessibleProjectIds: ['general', 'proj-xinghe', 'proj-jiguang'],
     ownedProjectIds: [],
   },
   {
@@ -552,7 +553,7 @@ export const SEED_GROUPS: GroupChat[] = [
     name: '极光增长活动群',
     projectIds: ['proj-jiguang'],
     projectTag: '极光增长活动',
-    memberIds: ['user-owner', 'user-proj-b'],
+    memberIds: ['user-owner', 'user-proj-b', 'user-newhire'],
     memberCount: 11,
     unreadCount: 1,
     botName: 'Super Employee',
@@ -784,11 +785,160 @@ export const SEED_AUTOMATION_POLICY: AutomationMemoryPolicy = {
   enabledMemoryProjectIds: ['general', 'proj-xinghe', 'proj-jiguang'],
 };
 
-export const SEED_SPACE_TAGS: string[] = ['星河', '极光', '补贴规则', '协作规范', '周会'];
+export const SEED_TEAMS: TeamWorkspace[] = [
+  {
+    id: 'team-growth',
+    name: '增长业务部',
+    inviteCode: 'SE-GROWTH-2026',
+    description: '负责会员体系、增长活动与内部效能的多项目并行部门',
+    createdAt: '2026-09-12',
+    members: [
+      {
+        userId: 'user-owner',
+        name: '沈明远',
+        title: '增长业务部 · 部门负责人',
+        avatarText: '沈',
+        avatarColor: 'danger',
+        role: 'owner',
+        joinedAt: '2026-09-12',
+      },
+      {
+        userId: 'user-proj-b',
+        name: '周叙白',
+        title: '极光增长活动 · 产品经理',
+        avatarText: '周',
+        avatarColor: 'secondary',
+        role: 'admin',
+        joinedAt: '2026-09-18',
+      },
+      {
+        userId: 'user-newhire',
+        name: '林小鱼',
+        title: '新入职 · 运营专员',
+        avatarText: '林',
+        avatarColor: 'primary',
+        role: 'member',
+        joinedAt: '2026-11-05',
+      },
+      {
+        userId: 'user-chen',
+        name: '陈知行',
+        title: '会员策略与效能 · 高级架构运营',
+        avatarText: '陈',
+        avatarColor: 'info',
+        role: 'member',
+        joinedAt: '2026-09-25',
+      },
+      {
+        userId: 'user-aning',
+        name: '阿宁',
+        title: '渠道增长 · 投放运营',
+        avatarText: '宁',
+        avatarColor: 'success',
+        role: 'member',
+        joinedAt: '2026-10-14',
+      },
+    ],
+    projects: [
+      {
+        id: 'proj-xinghe',
+        teamId: 'team-growth',
+        name: '星河会员体系',
+        description: '高价值会员分级权益、补贴审批与留存策略',
+        boundGroupIds: ['ext-grp-xinghe'],
+        createdAt: '2026-09-12',
+      },
+      {
+        id: 'proj-jiguang',
+        teamId: 'team-growth',
+        name: '极光增长活动',
+        description: '拉新裂变活动规则、投放预算与渠道风控',
+        boundGroupIds: ['ext-grp-jiguang'],
+        createdAt: '2026-09-20',
+      },
+      {
+        id: 'proj-infra',
+        teamId: 'team-growth',
+        name: '效能平台',
+        description: '构建流水线提速与自动化回归验证体系',
+        boundGroupIds: ['ext-grp-infra'],
+        createdAt: '2026-10-08',
+      },
+    ],
+    externalGroups: [
+      {
+        id: 'ext-grp-xinghe',
+        platform: 'feishu',
+        platformLabel: '飞书',
+        groupName: '星河会员策略群',
+        memberCount: 14,
+        memberUserIds: ['user-owner', 'user-newhire', 'user-chen'],
+        isMultiProject: false,
+      },
+      {
+        id: 'ext-grp-jiguang',
+        platform: 'wechat',
+        platformLabel: '企业微信',
+        groupName: '极光增长活动群',
+        memberCount: 11,
+        memberUserIds: ['user-owner', 'user-proj-b', 'user-newhire', 'user-aning'],
+        isMultiProject: false,
+      },
+      {
+        id: 'ext-grp-infra',
+        platform: 'feishu',
+        platformLabel: '飞书',
+        groupName: '效能平台研发群',
+        memberCount: 8,
+        memberUserIds: ['user-owner', 'user-newhire', 'user-chen'],
+        isMultiProject: false,
+      },
+      {
+        id: 'ext-grp-channel',
+        platform: 'feishu',
+        platformLabel: '飞书',
+        groupName: '渠道商务合作专群',
+        memberCount: 9,
+        memberUserIds: ['user-owner', 'user-newhire', 'user-proj-b'],
+        isMultiProject: false,
+      },
+      {
+        id: 'ext-grp-risk',
+        platform: 'feishu',
+        platformLabel: '飞书',
+        groupName: '会员风控专项群',
+        memberCount: 6,
+        memberUserIds: ['user-owner', 'user-proj-b', 'user-newhire', 'user-chen'],
+        isMultiProject: false,
+      },
+      {
+        id: 'ext-grp-cross',
+        platform: 'feishu',
+        platformLabel: '飞书',
+        groupName: '跨项目联调群',
+        memberCount: 28,
+        memberUserIds: ['user-owner', 'user-proj-b', 'user-newhire', 'user-chen', 'user-aning'],
+        isMultiProject: true,
+      },
+      {
+        id: 'ext-grp-promo',
+        platform: 'wechat',
+        platformLabel: '企业微信',
+        groupName: '双十二大促联动总群',
+        memberCount: 42,
+        memberUserIds: ['user-owner', 'user-proj-b', 'user-newhire', 'user-chen', 'user-aning'],
+        isMultiProject: true,
+      },
+    ],
+  },
+];
+
+export const SEED_SPACE_TAGS: string[] = ['星河会员体系', '极光增长活动', '效能平台'];
 
 export const SEED_SPACE_ITEMS: SpaceItem[] = [
   {
     id: 'grp-xinghe',
+    teamId: 'team-growth',
     type: 'group_chat',
     title: '星河会员策略群 · 12月2日讨论归档',
     content: `# 星河会员策略群 · 讨论记录
@@ -806,7 +956,7 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
 **14:15 · 陈知行**  
 另外黑卡生日礼遇券那边，昨天也聊到想取消满减叠加、统一换成 ¥200 无门槛券，下周例会再最后确认下。`,
     projectId: 'proj-xinghe',
-    tags: ['星河', '补贴规则'],
+    tags: ['星河会员体系'],
     personalTags: ['待跟进'],
     sourceKind: 'external_auto',
     authorName: '飞书群同步',
@@ -820,6 +970,7 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
   },
   {
     id: 'mtg-xh-pending',
+    teamId: 'team-growth',
     type: 'meeting',
     title: '星河 12 月会员权益与风控对齐会',
     content: `# 星河 12 月会员权益与风控对齐会
@@ -837,7 +988,7 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
 - **[10:45 林小鱼]** 收到，那客服侧的 QA 文档也要一起同步，不然新人会按旧版答复。
 - **[10:48 沈明远]** 对，先把今天讨论的原文记下来，方便大家检索查证。`,
     projectId: 'proj-xinghe',
-    tags: ['星河', '周会'],
+    tags: ['星河会员体系'],
     personalTags: ['待细读'],
     sourceKind: 'external_auto',
     authorName: '飞书妙记',
@@ -850,7 +1001,35 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
     ingestState: 'ready',
   },
   {
+    id: 'mtg-xh-jg-promo',
+    teamId: 'team-growth',
+    type: 'meeting',
+    title: '双十二星河 × 极光联合大促复盘会',
+    content: `# 双十二星河 × 极光联合大促复盘会
+
+- **时间**：昨天 20:10（50 分钟）
+- **关联项目**：星河会员体系、极光增长活动（参与任一项目的成员均可查看）
+- **收录方式**：飞书妙记自动写入
+
+## 核心复盘要点
+1. 极光拉新导入的新客在首单后 7 日内转化星河会员的比例达到 **18.4%**，高于常规渠道 5.2 个百分点。
+2. 联合券包在双十二峰值期间出现补贴预算归口歧义，后续统一以领券入口对应项目结算。`,
+    projectId: 'proj-xinghe',
+    tags: ['星河会员体系', '极光增长活动'],
+    personalTags: ['复盘'],
+    sourceKind: 'external_auto',
+    authorName: '飞书妙记',
+    authorAvatarText: '妙',
+    authorAvatarColor: 'discovery',
+    sourceDetail: '外部会议 · 自动写入',
+    sizeLabel: '9.8 KB',
+    updatedAt: '昨天 20:15',
+    updatedOrder: 92,
+    ingestState: 'ready',
+  },
+  {
     id: 'doc-jg-growth',
+    teamId: 'team-growth',
     type: 'document',
     title: '极光双十二裂变投放规则.md',
     content: `# 极光双十二裂变投放规则
@@ -863,8 +1042,8 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
 - 老带新裂变池：占比 30%
 - 备用机动预算：占比 10%（大促加急需提前 1 个工作日备案）`,
     projectId: 'proj-jiguang',
-    tags: ['极光'],
-    personalTags: [],
+    tags: ['极光增长活动'],
+    personalTags: ['常用'],
     sourceKind: 'manual',
     authorName: '周叙白',
     authorAvatarText: '周',
@@ -877,6 +1056,7 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
   },
   {
     id: 'grp-jiguang',
+    teamId: 'team-growth',
     type: 'group_chat',
     title: '极光增长活动群 · 12月1日讨论归档',
     content: `# 极光增长活动群 · 讨论记录
@@ -891,7 +1071,7 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
 **18:40 · 周叙白**  
 双十二裂变邀请封顶奖励已确认 **10 人上限**，风控侧已经同步上线校验，物料按 10 人走。`,
     projectId: 'proj-jiguang',
-    tags: ['极光'],
+    tags: ['极光增长活动'],
     personalTags: [],
     sourceKind: 'external_auto',
     authorName: '微信群同步',
@@ -905,6 +1085,7 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
   },
   {
     id: 'doc-gen-onboarding',
+    teamId: 'team-growth',
     type: 'document',
     title: '新员工协作与提单手册.md',
     content: `# 新员工协作与提单手册
@@ -913,10 +1094,10 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
 紧急需求须在 **12 小时内** 完成首次响应并指派明确接口人（常规需求保持 24 小时内响应）。
 
 ## 2. 知识检索与协作建议
-- 团队文档、会议纪要与群聊记录会持续沉淀在 Space 中，默认按时间混排，欢迎给常用内容打上清晰标签。
+- 团队文档、会议纪要与群聊记录会持续沉淀在 Space 中，未绑定具体项目的通用资料对全体团队成员可见。
 - 遇到不同时间点的口径差异时，可在 Chat 中直接提问核对各来源原文及时间。`,
     projectId: 'general',
-    tags: ['协作规范'],
+    tags: [],
     personalTags: ['常用'],
     sourceKind: 'manual',
     authorName: '沈明远',
@@ -930,11 +1111,12 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
   },
   {
     id: 'grp-cross',
+    teamId: 'team-growth',
     type: 'group_chat',
     title: '跨项目联调群 · 12月1日讨论归档',
     content: `# 跨项目联调群 · 讨论记录
 
-> 来源：飞书群聊自动同步 · 共 28 位成员参与
+> 来源：飞书群聊自动同步 · 共 28 位成员参与（跨项目群，仅归档记录，不具单一项目权限效力）
 
 ---
 
@@ -944,7 +1126,7 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
 **10:58 · 沈明远**  
 已更新，紧急跨组协防统一按 12 小时内首响执行，排班在协作手册里直接查。`,
     projectId: 'general',
-    tags: ['协作规范'],
+    tags: [],
     personalTags: [],
     sourceKind: 'external_auto',
     authorName: '飞书群同步',
@@ -958,6 +1140,7 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
   },
   {
     id: 'mtg-xh-q4',
+    teamId: 'team-growth',
     type: 'meeting',
     title: '11月星河会员策略双周会纪要',
     content: `# 11月星河会员策略双周会纪要
@@ -974,8 +1157,8 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
 2. 紧急跨项目协防工单首响 SLA 统一由 24 小时缩短为 **12 小时**。
 3. 沈明远月底前拉齐 12 月补贴预算上限。`,
     projectId: 'proj-xinghe',
-    tags: ['星河', '补贴规则', '周会'],
-    personalTags: [],
+    tags: ['星河会员体系'],
+    personalTags: ['复盘'],
     sourceKind: 'external_auto',
     authorName: '腾讯会议',
     authorAvatarText: '会',
@@ -988,6 +1171,7 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
   },
   {
     id: 'doc-xh-subsidy',
+    teamId: 'team-growth',
     type: 'document',
     title: '星河会员补贴与审批规范.md',
     content: `# 星河会员补贴与审批规范
@@ -999,7 +1183,7 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
 - 月度 GMV 50万–200万：享 **4.5%** 保底返佣
 - 月度 GMV 200万以上：升级为 **6.0%**，次月 10 日前自动结算`,
     projectId: 'proj-xinghe',
-    tags: ['星河', '补贴规则'],
+    tags: ['星河会员体系'],
     personalTags: ['常用'],
     sourceKind: 'upload',
     authorName: '林小鱼',
@@ -1013,6 +1197,7 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
   },
   {
     id: 'doc-xh-vip',
+    teamId: 'team-growth',
     type: 'document',
     title: '星河黑卡权益手册.md',
     content: `# 星河黑卡权益手册
@@ -1023,7 +1208,7 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
 ## 专属客服通道
 黑卡会员进线自动路由至高优队列，平均等待时长控制在 30 秒内。`,
     projectId: 'proj-xinghe',
-    tags: ['星河'],
+    tags: ['星河会员体系'],
     personalTags: ['待细读'],
     sourceKind: 'upload',
     authorName: '林小鱼',
@@ -1033,6 +1218,53 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
     sizeLabel: '9.4 KB',
     updatedAt: '11月10日',
     updatedOrder: 60,
+    ingestState: 'ready',
+  },
+  {
+    id: 'doc-rd-guide',
+    teamId: 'team-growth',
+    type: 'document',
+    title: '研发值班与发布规范.md',
+    content: `# 研发值班与发布规范
+
+## 1. 常规发布窗口
+每周二、周四 14:00–17:00 为标准发布窗口，周五 16:00 后原则上不进行非紧急线上变更。
+
+## 2. 告警响应
+P0 告警须在 **5 分钟内** 认领，15 分钟内给出初步止损方案。`,
+    projectId: 'general',
+    tags: [],
+    personalTags: ['常用'],
+    sourceKind: 'manual',
+    authorName: '沈明远',
+    authorAvatarText: '沈',
+    authorAvatarColor: 'danger',
+    sourceDetail: '团队文档 · 手动创建',
+    sizeLabel: '4.6 KB',
+    updatedAt: '昨天 16:20',
+    updatedOrder: 88,
+    ingestState: 'ready',
+  },
+  {
+    id: 'doc-rd-ci',
+    teamId: 'team-growth',
+    type: 'document',
+    title: 'CI 流水线提速方案.md',
+    content: `# CI 流水线提速方案
+
+## 阶段目标
+通过远程缓存与增量单测分片，将主干 PR 平均构建时长由 18 分钟压缩至 **6 分钟以内**。`,
+    projectId: 'proj-infra',
+    tags: ['效能平台'],
+    personalTags: [],
+    sourceKind: 'manual',
+    authorName: '陈知行',
+    authorAvatarText: '陈',
+    authorAvatarColor: 'info',
+    sourceDetail: '团队文档 · 手动创建',
+    sizeLabel: '5.1 KB',
+    updatedAt: '11月29日',
+    updatedOrder: 72,
     ingestState: 'ready',
   },
 ];

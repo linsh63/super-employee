@@ -3,6 +3,9 @@ import { services } from '@/services/registry';
 import { useAsyncTaskStore } from '@/stores/useAsyncTaskStore';
 import type { SpaceItem, SpaceTagScope } from '@/types/domain';
 
+/** Space 侧边栏 Project 分组中「通用（无项目绑定，全员可见）」筛选标识 */
+export const GENERAL_PROJECT_FILTER = '__general__';
+
 export interface SpaceLocateTarget {
   itemId: string;
   snippet: string;
@@ -11,11 +14,12 @@ export interface SpaceLocateTarget {
 
 interface SpaceState {
   items: SpaceItem[];
-  /** Project 列表（对应 SpaceItem.tags） */
+  /** 当前用户在当前团队可见的 Project 列表（对应 SpaceItem.tags） */
   projects: string[];
   /** Tag 列表（对应 SpaceItem.personalTags） */
   personalTags: string[];
   loadedForUserId: string | null;
+  loadedForTeamId: string | null;
   /** 两个独立维度：支持同时选中（取交集），也支持单独取消其中一个 */
   selectedProject: string | null;
   selectedTag: string | null;
@@ -24,7 +28,7 @@ interface SpaceState {
   /** Chat 引用跳转查看原文时的定位目标（存于全局 Store，不受 StrictMode 二次挂载影响） */
   locateTarget: SpaceLocateTarget | null;
 
-  loadSpace: (userId: string) => Promise<void>;
+  loadSpace: (userId: string, teamId: string) => Promise<void>;
   selectAllView: () => void;
   toggleProjectFilter: (name: string) => void;
   toggleTagFilter: (name: string) => void;
@@ -41,10 +45,12 @@ interface SpaceState {
   deleteTag: (tag: string, scope: SpaceTagScope) => Promise<void>;
   createDocument: (
     userId: string,
+    teamId: string,
     initialFilters?: { project?: string | null; tag?: string | null },
   ) => Promise<SpaceItem>;
   uploadFiles: (
     userId: string,
+    teamId: string,
     files: File[],
     initialFilters?: { project?: string | null; tag?: string | null },
   ) => Promise<void>;
@@ -67,32 +73,39 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   projects: [],
   personalTags: [],
   loadedForUserId: null,
+  loadedForTeamId: null,
   selectedProject: null,
   selectedTag: null,
   activeItemId: null,
   editingOnOpen: false,
   locateTarget: null,
 
-  async loadSpace(userId) {
+  async loadSpace(userId, teamId) {
     const [items, tagGroups] = await Promise.all([
-      services.core.space.listItems(userId),
-      services.core.space.listTags(userId),
+      services.core.space.listItems(userId, teamId),
+      services.core.space.listTags(userId, teamId),
     ]);
     const itemIdSet = new Set(items.map((it) => it.id));
+    const prevTeamId = get().loadedForTeamId;
+    const switchedTeam = prevTeamId !== null && prevTeamId !== teamId;
     const currentActive = get().activeItemId;
     const currentLocate = get().locateTarget;
-    const currentProject = get().selectedProject;
-    const currentTag = get().selectedTag;
+    const currentProject = switchedTeam ? null : get().selectedProject;
+    const currentTag = switchedTeam ? null : get().selectedTag;
 
     set({
       items,
       projects: tagGroups.team,
       personalTags: tagGroups.personal,
       loadedForUserId: userId,
+      loadedForTeamId: teamId,
       activeItemId: currentActive && itemIdSet.has(currentActive) ? currentActive : null,
       locateTarget: currentLocate && itemIdSet.has(currentLocate.itemId) ? currentLocate : null,
       selectedProject:
-        currentProject && tagGroups.team.includes(currentProject) ? currentProject : null,
+        currentProject === GENERAL_PROJECT_FILTER ||
+        (currentProject && tagGroups.team.includes(currentProject))
+          ? currentProject
+          : null,
       selectedTag:
         currentTag && tagGroups.personal.includes(currentTag) ? currentTag : null,
     });
@@ -251,11 +264,15 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
     await services.core.space.deleteTag(tag, scope);
   },
 
-  async createDocument(userId, initialFilters) {
-    const tags = initialFilters?.project ? [initialFilters.project] : [];
+  async createDocument(userId, teamId, initialFilters) {
+    const tags =
+      initialFilters?.project && initialFilters.project !== GENERAL_PROJECT_FILTER
+        ? [initialFilters.project]
+        : [];
     const personalTags = initialFilters?.tag ? [initialFilters.tag] : [];
     const created = await services.core.space.createDocument({
       userId,
+      teamId,
       title: '未命名文档.md',
       content: '',
       tags,
@@ -272,9 +289,12 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
     return created;
   },
 
-  async uploadFiles(userId, files, initialFilters) {
+  async uploadFiles(userId, teamId, files, initialFilters) {
     const taskStore = useAsyncTaskStore.getState();
-    const initialProjects = initialFilters?.project ? [initialFilters.project] : [];
+    const initialProjects =
+      initialFilters?.project && initialFilters.project !== GENERAL_PROJECT_FILTER
+        ? [initialFilters.project]
+        : [];
     const initialPersonalTags = initialFilters?.tag ? [initialFilters.tag] : [];
 
     for (const file of files) {
@@ -290,6 +310,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
 
       const { item, readyPromise } = await services.core.space.uploadFile({
         userId,
+        teamId,
         fileName: file.name,
         content,
         sizeBytes: file.size,
@@ -355,7 +376,6 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
       items: state.items.map((it) =>
         it.id === itemId ? { ...it, tags: cleanProjects, personalTags: cleanPersonal } : it,
       ),
-      projects: Array.from(new Set([...state.projects, ...cleanProjects])),
       personalTags: Array.from(new Set([...state.personalTags, ...cleanPersonal])),
     }));
     await services.core.space.updateItemTags(itemId, {

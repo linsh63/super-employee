@@ -15,18 +15,58 @@ import {
   SEED_ONBOARDING_PROMPTS,
   SEED_PROJECTS,
   SEED_SPACE_ITEMS,
+  SEED_TEAMS,
   SEED_USERS,
 } from '@/services/mock/seed';
-import type { AiMessage, AuthSession, SpaceItem, SpaceTagScope, UserProfile } from '@/types/domain';
+import type {
+  AiMessage,
+  AuthSession,
+  SpaceItem,
+  SpaceTagScope,
+  TeamProject,
+  TeamWorkspace,
+  UserProfile,
+} from '@/types/domain';
 
+let mockTeams: TeamWorkspace[] = SEED_TEAMS.map(cloneTeam);
 let mockSpaceItems: SpaceItem[] = SEED_SPACE_ITEMS.map((item) => ({
   ...item,
   tags: [...item.tags],
   personalTags: [...item.personalTags],
 }));
-/** 仅存放用户在侧边栏主动新建的空标签 */
-let userCreatedTeamTags: string[] = [];
+/** 仅存放用户在侧边栏主动新建的空个人标签 */
 let userCreatedPersonalTags: string[] = [];
+
+function cloneTeam(team: TeamWorkspace): TeamWorkspace {
+  return {
+    ...team,
+    members: team.members.map((m) => ({ ...m })),
+    projects: team.projects.map((p) => ({ ...p, boundGroupIds: [...p.boundGroupIds] })),
+    externalGroups: team.externalGroups.map((g) => ({
+      ...g,
+      memberUserIds: [...g.memberUserIds],
+    })),
+  };
+}
+
+function getUserVisibleProjectNames(team: TeamWorkspace, userId: string): string[] {
+  const dedicatedGroupIds = new Set(
+    team.externalGroups
+      .filter((g) => !g.isMultiProject && g.memberUserIds.includes(userId))
+      .map((g) => g.id),
+  );
+  return team.projects
+    .filter((proj) => proj.boundGroupIds.some((gid) => dedicatedGroupIds.has(gid)))
+    .map((proj) => proj.name);
+}
+
+function todayDateLabel(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 function formatSizeLabel(bytes: number): string {
   if (bytes <= 0) return '0 B';
@@ -105,6 +145,212 @@ export const coreMockService: ICoreServices = {
     async listProjects(userId: string) {
       const user = findUserOrFallback(userId);
       return SEED_PROJECTS.filter((p) => user.accessibleProjectIds.includes(p.id));
+    },
+  },
+  team: {
+    async listTeams(userId: string) {
+      const user = findUserOrFallback(userId);
+      return mockTeams
+        .filter((team) => team.members.some((m) => m.userId === user.id))
+        .map(cloneTeam);
+    },
+    async createTeam({ userId, name, description }) {
+      const user = findUserOrFallback(userId);
+      const trimmed = name.trim();
+      if (!trimmed) {
+        throw new Error('请输入团队名称');
+      }
+      const suffix = Math.random().toString(36).slice(2, 6).toUpperCase();
+      const teamId = `team_${Date.now().toString(36)}_${suffix.toLowerCase()}`;
+      const created: TeamWorkspace = {
+        id: teamId,
+        name: trimmed,
+        inviteCode: `SE-${suffix}-2026`,
+        description: description?.trim() || '多项目并行协作团队',
+        createdAt: todayDateLabel(),
+        members: [
+          {
+            userId: user.id,
+            name: user.name,
+            title: user.title,
+            avatarText: user.avatarText,
+            avatarColor: userAvatarColor(user),
+            role: 'owner',
+            joinedAt: todayDateLabel(),
+          },
+        ],
+        projects: [],
+        externalGroups: [
+          {
+            id: `ext_grp_ded_${suffix.toLowerCase()}`,
+            platform: 'feishu',
+            platformLabel: '飞书',
+            groupName: `${trimmed} · 专项权限群`,
+            memberCount: 1,
+            memberUserIds: [user.id],
+            isMultiProject: false,
+          },
+          {
+            id: `ext_grp_multi_${suffix.toLowerCase()}`,
+            platform: 'feishu',
+            platformLabel: '飞书',
+            groupName: `${trimmed} · 跨项目沟通群`,
+            memberCount: 1,
+            memberUserIds: [user.id],
+            isMultiProject: true,
+          },
+        ],
+      };
+      mockTeams = [...mockTeams, created];
+      return cloneTeam(created);
+    },
+    async joinTeam({ userId, inviteCode }) {
+      const user = findUserOrFallback(userId);
+      const code = inviteCode.trim().toUpperCase();
+      if (!code) {
+        throw new Error('请输入团队邀请码');
+      }
+      const target = mockTeams.find((t) => t.inviteCode.toUpperCase() === code);
+      if (!target) {
+        throw new Error('未找到对应邀请码的团队，请核对后重试');
+      }
+      if (target.members.some((m) => m.userId === user.id)) {
+        throw new Error('你已加入该团队');
+      }
+      const nextMember = {
+        userId: user.id,
+        name: user.name,
+        title: user.title,
+        avatarText: user.avatarText,
+        avatarColor: userAvatarColor(user),
+        role: 'member' as const,
+        joinedAt: todayDateLabel(),
+      };
+      mockTeams = mockTeams.map((t) =>
+        t.id === target.id ? { ...t, members: [...t.members, nextMember] } : t,
+      );
+      const updated = mockTeams.find((t) => t.id === target.id)!;
+      return cloneTeam(updated);
+    },
+    async renameTeam(teamId: string, name: string) {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      mockTeams = mockTeams.map((t) => (t.id === teamId ? { ...t, name: trimmed } : t));
+    },
+    async updateMemberRole(teamId, targetUserId, role) {
+      mockTeams = mockTeams.map((team) => {
+        if (team.id !== teamId) return team;
+        return {
+          ...team,
+          members: team.members.map((m) =>
+            m.userId === targetUserId && m.role !== 'owner' ? { ...m, role } : m,
+          ),
+        };
+      });
+    },
+    async removeMember(teamId, targetUserId) {
+      mockTeams = mockTeams.map((team) => {
+        if (team.id !== teamId) return team;
+        return {
+          ...team,
+          members: team.members.filter((m) => !(m.userId === targetUserId && m.role !== 'owner')),
+          externalGroups: team.externalGroups.map((g) => ({
+            ...g,
+            memberUserIds: g.memberUserIds.filter((uid) => uid !== targetUserId),
+          })),
+        };
+      });
+    },
+    async createProject(teamId, { name, description, boundGroupIds }) {
+      const trimmed = name.trim();
+      if (!trimmed) {
+        throw new Error('请输入项目名称');
+      }
+      const team = mockTeams.find((t) => t.id === teamId);
+      if (!team) {
+        throw new Error('团队不存在');
+      }
+      if (team.projects.some((p) => p.name === trimmed)) {
+        throw new Error('团队内已存在同名项目');
+      }
+      const allowedGroupIds = new Set(
+        team.externalGroups.filter((g) => !g.isMultiProject).map((g) => g.id),
+      );
+      const validBoundIds = Array.from(
+        new Set(boundGroupIds.filter((gid) => allowedGroupIds.has(gid))),
+      );
+      const created: TeamProject = {
+        id: `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+        teamId,
+        name: trimmed,
+        description: description?.trim() || undefined,
+        boundGroupIds: validBoundIds,
+        createdAt: todayDateLabel(),
+      };
+      mockTeams = mockTeams.map((t) =>
+        t.id === teamId ? { ...t, projects: [...t.projects, created] } : t,
+      );
+      return { ...created, boundGroupIds: [...created.boundGroupIds] };
+    },
+    async renameProject(teamId, projectId, name) {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      const team = mockTeams.find((t) => t.id === teamId);
+      const target = team?.projects.find((p) => p.id === projectId);
+      if (!team || !target || target.name === trimmed) return;
+      const oldName = target.name;
+      mockTeams = mockTeams.map((t) =>
+        t.id === teamId
+          ? {
+              ...t,
+              projects: t.projects.map((p) =>
+                p.id === projectId ? { ...p, name: trimmed } : p,
+              ),
+            }
+          : t,
+      );
+      mockSpaceItems = mockSpaceItems.map((item) =>
+        item.teamId === teamId && item.tags.includes(oldName)
+          ? {
+              ...item,
+              tags: Array.from(new Set(item.tags.map((tag) => (tag === oldName ? trimmed : tag)))),
+            }
+          : item,
+      );
+    },
+    async updateProjectGroups(teamId, projectId, boundGroupIds) {
+      const team = mockTeams.find((t) => t.id === teamId);
+      if (!team) return;
+      const allowedGroupIds = new Set(
+        team.externalGroups.filter((g) => !g.isMultiProject).map((g) => g.id),
+      );
+      const validBoundIds = Array.from(
+        new Set(boundGroupIds.filter((gid) => allowedGroupIds.has(gid))),
+      );
+      mockTeams = mockTeams.map((t) =>
+        t.id === teamId
+          ? {
+              ...t,
+              projects: t.projects.map((p) =>
+                p.id === projectId ? { ...p, boundGroupIds: validBoundIds } : p,
+              ),
+            }
+          : t,
+      );
+    },
+    async deleteProject(teamId, projectId) {
+      const team = mockTeams.find((t) => t.id === teamId);
+      const target = team?.projects.find((p) => p.id === projectId);
+      if (!team || !target) return;
+      const removedName = target.name;
+      mockTeams = mockTeams.map((t) =>
+        t.id === teamId ? { ...t, projects: t.projects.filter((p) => p.id !== projectId) } : t,
+      );
+      mockSpaceItems = mockSpaceItems.map((item) =>
+        item.teamId === teamId && item.tags.includes(removedName)
+          ? { ...item, tags: item.tags.filter((tag) => tag !== removedName) }
+          : item,
+      );
     },
   },
   chat: {
@@ -354,10 +600,20 @@ export const coreMockService: ICoreServices = {
     },
   },
   space: {
-    async listItems(userId: string) {
+    async listItems(userId: string, teamId: string) {
       const user = findUserOrFallback(userId);
+      const team = mockTeams.find((t) => t.id === teamId);
+      if (!team || !team.members.some((m) => m.userId === user.id)) {
+        return [];
+      }
+      const visibleProjects = new Set(getUserVisibleProjectNames(team, user.id));
       return mockSpaceItems
-        .filter((item) => user.accessibleProjectIds.includes(item.projectId))
+        .filter((item) => {
+          if (item.teamId !== team.id) return false;
+          // 0 个 Project = 团队通用资料，加入团队全员可见；>=1 个 Project = 参与其中任一项目（专属权限群）的成员可见
+          if (item.tags.length === 0) return true;
+          return item.tags.some((projName) => visibleProjects.has(projName));
+        })
         .sort((a, b) => b.updatedOrder - a.updatedOrder)
         .map((item) => ({
           ...item,
@@ -365,23 +621,32 @@ export const coreMockService: ICoreServices = {
           personalTags: [...item.personalTags],
         }));
     },
-    async listTags(userId: string) {
+    async listTags(userId: string, teamId: string) {
       const user = findUserOrFallback(userId);
-      const visibleItems = mockSpaceItems.filter((item) =>
-        user.accessibleProjectIds.includes(item.projectId),
+      const team = mockTeams.find((t) => t.id === teamId);
+      if (!team || !team.members.some((m) => m.userId === user.id)) {
+        return { team: [], personal: [] };
+      }
+      const visibleProjectNames = getUserVisibleProjectNames(team, user.id);
+      const visibleProjectSet = new Set(visibleProjectNames);
+      const visibleItems = mockSpaceItems.filter(
+        (item) =>
+          item.teamId === team.id &&
+          (item.tags.length === 0 || item.tags.some((p) => visibleProjectSet.has(p))),
       );
-      const teamSet = new Set<string>();
       const personalSet = new Set<string>();
       for (const item of visibleItems) {
-        for (const tag of item.tags) teamSet.add(tag);
         for (const tag of item.personalTags) personalSet.add(tag);
       }
-      for (const tag of userCreatedTeamTags) teamSet.add(tag);
       for (const tag of userCreatedPersonalTags) personalSet.add(tag);
       return {
-        team: Array.from(teamSet),
+        team: visibleProjectNames,
         personal: Array.from(personalSet),
       };
+    },
+    async findItemTeamId(itemId: string) {
+      const matched = mockSpaceItems.find((item) => item.id === itemId);
+      return matched ? matched.teamId : null;
     },
     async createTag(tag: string, scope: SpaceTagScope) {
       const normalized = tag.trim().replace(/^#/, '');
@@ -390,8 +655,6 @@ export const coreMockService: ICoreServices = {
         if (!userCreatedPersonalTags.includes(normalized)) {
           userCreatedPersonalTags = [...userCreatedPersonalTags, normalized];
         }
-      } else if (!userCreatedTeamTags.includes(normalized)) {
-        userCreatedTeamTags = [...userCreatedTeamTags, normalized];
       }
       return normalized;
     },
@@ -412,18 +675,6 @@ export const coreMockService: ICoreServices = {
               }
             : item,
         );
-      } else {
-        userCreatedTeamTags = Array.from(
-          new Set(userCreatedTeamTags.map((t) => (t === oldTag ? next : t))),
-        );
-        mockSpaceItems = mockSpaceItems.map((item) =>
-          item.tags.includes(oldTag)
-            ? {
-                ...item,
-                tags: Array.from(new Set(item.tags.map((t) => (t === oldTag ? next : t)))),
-              }
-            : item,
-        );
       }
     },
     async deleteTag(tag: string, scope: SpaceTagScope) {
@@ -434,24 +685,22 @@ export const coreMockService: ICoreServices = {
             ? { ...item, personalTags: item.personalTags.filter((t) => t !== tag) }
             : item,
         );
-      } else {
-        userCreatedTeamTags = userCreatedTeamTags.filter((t) => t !== tag);
-        mockSpaceItems = mockSpaceItems.map((item) =>
-          item.tags.includes(tag)
-            ? { ...item, tags: item.tags.filter((t) => t !== tag) }
-            : item,
-        );
       }
     },
-    async createDocument({ userId, title, content, tags = [], personalTags = [] }) {
+    async createDocument({ userId, teamId, title, content, tags = [], personalTags = [] }) {
       const user = findUserOrFallback(userId);
-      const cleanTags = tags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean);
+      const team = mockTeams.find((t) => t.id === teamId);
+      const validTeamProjects = new Set(team?.projects.map((p) => p.name) ?? []);
+      const cleanTags = tags
+        .map((t) => t.trim().replace(/^#/, ''))
+        .filter((t) => Boolean(t) && validTeamProjects.has(t));
       const cleanPersonal = personalTags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean);
       const nextOrder =
         mockSpaceItems.reduce((max, item) => Math.max(max, item.updatedOrder), 100) + 1;
       const bytes = new TextEncoder().encode(content).length;
       const created: SpaceItem = {
         id: `doc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+        teamId,
         type: 'document',
         title: title.trim() || '未命名文档.md',
         content,
@@ -471,14 +720,27 @@ export const coreMockService: ICoreServices = {
       mockSpaceItems = [created, ...mockSpaceItems];
       return { ...created, tags: [...created.tags], personalTags: [...created.personalTags] };
     },
-    async uploadFile({ userId, fileName, content, sizeBytes, tags = [], personalTags = [] }) {
+    async uploadFile({
+      userId,
+      teamId,
+      fileName,
+      content,
+      sizeBytes,
+      tags = [],
+      personalTags = [],
+    }) {
       const user = findUserOrFallback(userId);
-      const cleanTags = tags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean);
+      const team = mockTeams.find((t) => t.id === teamId);
+      const validTeamProjects = new Set(team?.projects.map((p) => p.name) ?? []);
+      const cleanTags = tags
+        .map((t) => t.trim().replace(/^#/, ''))
+        .filter((t) => Boolean(t) && validTeamProjects.has(t));
       const cleanPersonal = personalTags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean);
       const nextOrder =
         mockSpaceItems.reduce((max, item) => Math.max(max, item.updatedOrder), 100) + 1;
       const item: SpaceItem = {
         id: `doc_up_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+        teamId,
         type: 'document',
         title: fileName.trim() || '上传文档.md',
         content,
@@ -549,8 +811,15 @@ export const coreMockService: ICoreServices = {
       );
     },
     async updateItemTags(itemId: string, { tags, personalTags }) {
+      const existing = mockSpaceItems.find((it) => it.id === itemId);
+      const team = existing ? mockTeams.find((t) => t.id === existing.teamId) : undefined;
+      const validTeamProjects = new Set(team?.projects.map((p) => p.name) ?? []);
       const cleanTags = Array.from(
-        new Set(tags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)),
+        new Set(
+          tags
+            .map((t) => t.trim().replace(/^#/, ''))
+            .filter((t) => Boolean(t) && (validTeamProjects.size === 0 || validTeamProjects.has(t))),
+        ),
       );
       const cleanPersonal = Array.from(
         new Set(personalTags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)),

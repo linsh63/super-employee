@@ -1,6 +1,16 @@
 import type { ICoreServices } from '@/services/contracts/core';
 import { apiRequest, clearStoredAuth, setStoredAuth } from '@/services/api/httpClient';
-import type { AiMessage, AuthSession, SpaceItem, SpaceTagGroups, SpaceTagScope, UserProfile } from '@/types/domain';
+import type {
+  AiMessage,
+  AuthSession,
+  SpaceItem,
+  SpaceTagGroups,
+  SpaceTagScope,
+  TeamProject,
+  TeamRole,
+  TeamWorkspace,
+  UserProfile,
+} from '@/types/domain';
 
 /**
  * FastAPI 真实后端适配骨架（VITE_DATA_MODE=api 时启用）
@@ -41,6 +51,78 @@ export const coreApiService: ICoreServices = {
   workspace: {
     async listProjects() {
       return apiRequest('/projects');
+    },
+  },
+  team: {
+    async listTeams() {
+      return apiRequest<TeamWorkspace[]>('/teams');
+    },
+    async createTeam({ name, description }) {
+      return apiRequest<TeamWorkspace>('/teams', {
+        method: 'POST',
+        body: JSON.stringify({ name, description }),
+      });
+    },
+    async joinTeam({ inviteCode }) {
+      return apiRequest<TeamWorkspace>('/teams/join', {
+        method: 'POST',
+        body: JSON.stringify({ invite_code: inviteCode }),
+      });
+    },
+    async renameTeam(teamId: string, name: string) {
+      await apiRequest(`/teams/${encodeURIComponent(teamId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name }),
+      });
+    },
+    async updateMemberRole(teamId: string, targetUserId: string, role: Extract<TeamRole, 'admin' | 'member'>) {
+      await apiRequest(
+        `/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(targetUserId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ role }),
+        },
+      );
+    },
+    async removeMember(teamId: string, targetUserId: string) {
+      await apiRequest(
+        `/teams/${encodeURIComponent(teamId)}/members/${encodeURIComponent(targetUserId)}`,
+        {
+          method: 'DELETE',
+        },
+      );
+    },
+    async createProject(teamId: string, { name, description, boundGroupIds }) {
+      return apiRequest<TeamProject>(`/teams/${encodeURIComponent(teamId)}/projects`, {
+        method: 'POST',
+        body: JSON.stringify({ name, description, bound_group_ids: boundGroupIds }),
+      });
+    },
+    async renameProject(teamId: string, projectId: string, name: string) {
+      await apiRequest(
+        `/teams/${encodeURIComponent(teamId)}/projects/${encodeURIComponent(projectId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ name }),
+        },
+      );
+    },
+    async updateProjectGroups(teamId: string, projectId: string, boundGroupIds: string[]) {
+      await apiRequest(
+        `/teams/${encodeURIComponent(teamId)}/projects/${encodeURIComponent(projectId)}/groups`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ bound_group_ids: boundGroupIds }),
+        },
+      );
+    },
+    async deleteProject(teamId: string, projectId: string) {
+      await apiRequest(
+        `/teams/${encodeURIComponent(teamId)}/projects/${encodeURIComponent(projectId)}`,
+        {
+          method: 'DELETE',
+        },
+      );
     },
   },
   chat: {
@@ -93,11 +175,17 @@ export const coreApiService: ICoreServices = {
     },
   },
   space: {
-    async listItems() {
-      return apiRequest<SpaceItem[]>('/space/items');
+    async listItems(_userId: string, teamId: string) {
+      return apiRequest<SpaceItem[]>(`/space/items?team_id=${encodeURIComponent(teamId)}`);
     },
-    async listTags() {
-      return apiRequest<SpaceTagGroups>('/space/tags');
+    async listTags(_userId: string, teamId: string) {
+      return apiRequest<SpaceTagGroups>(`/space/tags?team_id=${encodeURIComponent(teamId)}`);
+    },
+    async findItemTeamId(itemId: string) {
+      const res = await apiRequest<{ team_id: string | null }>(
+        `/space/items/${encodeURIComponent(itemId)}/team`,
+      );
+      return res.team_id;
     },
     async createTag(tag: string, scope: SpaceTagScope) {
       const res = await apiRequest<{ tag: string }>('/space/tags', {
@@ -117,10 +205,11 @@ export const coreApiService: ICoreServices = {
         method: 'DELETE',
       });
     },
-    async createDocument({ title, content, tags, personalTags }) {
+    async createDocument({ teamId, title, content, tags, personalTags }) {
       return apiRequest<SpaceItem>('/space/documents', {
         method: 'POST',
         body: JSON.stringify({
+          team_id: teamId,
           title,
           content,
           tags: tags ?? [],
@@ -128,10 +217,11 @@ export const coreApiService: ICoreServices = {
         }),
       });
     },
-    async uploadFile({ fileName, content, sizeBytes, tags, personalTags }) {
+    async uploadFile({ teamId, fileName, content, sizeBytes, tags, personalTags }) {
       const res = await apiRequest<{ item: SpaceItem; task_id: string }>('/space/upload', {
         method: 'POST',
         body: JSON.stringify({
+          team_id: teamId,
           file_name: fileName,
           content,
           size_bytes: sizeBytes,

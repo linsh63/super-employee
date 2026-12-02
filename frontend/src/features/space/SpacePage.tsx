@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Avatar } from '@openai/apps-sdk-ui/components/Avatar';
 import { Badge } from '@openai/apps-sdk-ui/components/Badge';
 import { Button } from '@openai/apps-sdk-ui/components/Button';
@@ -8,6 +8,7 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
+  ChevronUpDown,
   CloseBold,
   ComposeEditSquare,
   DotsHorizontal,
@@ -16,7 +17,9 @@ import {
   FileDocument,
   Filter,
   Folder,
+  Globe,
   Grid,
+  Group,
   Plus,
   Search,
   Stack,
@@ -32,10 +35,12 @@ import { Popover } from '@openai/apps-sdk-ui/components/Popover';
 import { ShimmerText } from '@openai/apps-sdk-ui/components/ShimmerText';
 import { TagInput } from '@openai/apps-sdk-ui/components/TagInput';
 import { WysiwygDocEditor } from '@/features/space/WysiwygDocEditor';
+import { services } from '@/services/registry';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
-import { useSpaceStore } from '@/stores/useSpaceStore';
-import type { SpaceItem, SpaceItemType, SpaceTagScope } from '@/types/domain';
+import { GENERAL_PROJECT_FILTER, useSpaceStore } from '@/stores/useSpaceStore';
+import { getMemberRole, useTeamStore } from '@/stores/useTeamStore';
+import type { SpaceItem, SpaceItemType, SpaceTagScope, TeamRole } from '@/types/domain';
 
 type TypeFilter = 'all' | SpaceItemType;
 type SourceFilter = 'all' | 'team' | 'external_auto';
@@ -198,14 +203,26 @@ function locateAndHighlightReadonlyText(
   }
 }
 
+function teamRoleLabel(role: TeamRole | null): string {
+  if (role === 'owner') return '队长';
+  if (role === 'admin') return '管理员';
+  if (role === 'member') return '成员';
+  return '';
+}
+
 export function SpacePage() {
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const currentUser = useAuthStore((s) => s.currentUser);
+  const teams = useTeamStore((s) => s.teams);
+  const activeTeamId = useTeamStore((s) => s.activeTeamId);
+  const selectTeam = useTeamStore((s) => s.selectTeam);
   const {
     items,
     projects,
     personalTags,
     loadedForUserId,
+    loadedForTeamId,
     selectedProject,
     selectedTag,
     activeItemId,
@@ -233,6 +250,11 @@ export function SpacePage() {
     deleteItem,
   } = useSpaceStore();
 
+  const activeTeam = useMemo(
+    () => teams.find((t) => t.id === activeTeamId) ?? teams[0] ?? null,
+    [teams, activeTeamId],
+  );
+
   const {
     isNarrow,
     desktopSidebarOpen,
@@ -244,7 +266,6 @@ export function SpacePage() {
   } = useLayoutStore();
 
   // 侧边栏与列表交互态
-  const [sidebarSearchOpen, setSidebarSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
@@ -300,11 +321,34 @@ export function SpacePage() {
     personal: [],
   });
 
+  // 若从 Chat 跨团队引用跳转查看原文，自动切到目标条目所在的团队
   useEffect(() => {
-    if (currentUser && loadedForUserId !== currentUser.id) {
-      void loadSpace(currentUser.id);
+    if (!locateTarget || !activeTeam) return;
+    let cancelled = false;
+    void services.core.space.findItemTeamId(locateTarget.itemId).then((targetTeamId) => {
+      if (
+        !cancelled &&
+        targetTeamId &&
+        targetTeamId !== activeTeam.id &&
+        teams.some((t) => t.id === targetTeamId)
+      ) {
+        selectTeam(targetTeamId);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [locateTarget, activeTeam, teams, selectTeam]);
+
+  useEffect(() => {
+    if (
+      currentUser &&
+      activeTeam &&
+      (loadedForUserId !== currentUser.id || loadedForTeamId !== activeTeam.id)
+    ) {
+      void loadSpace(currentUser.id, activeTeam.id);
     }
-  }, [currentUser, loadedForUserId, loadSpace]);
+  }, [currentUser, activeTeam, loadedForUserId, loadedForTeamId, loadSpace]);
 
   // 兼容直接通过 URL /space?item=<id>&locate=<snippet> 打开（写入全局 Store，避免 StrictMode 丢失状态）
   useEffect(() => {
@@ -410,7 +454,12 @@ export function SpacePage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [deletingItem, deletingTagTarget, renamingTarget, taggingItemId]);
 
-  // 分别统计 Project 与 Tag 的条目数
+  // 分别统计 通用、Project 与 Tag 的条目数
+  const generalItemCount = useMemo(
+    () => items.filter((item) => item.tags.length === 0).length,
+    [items],
+  );
+
   const projectCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const item of items) {
@@ -434,7 +483,11 @@ export function SpacePage() {
   const filteredItems = useMemo(() => {
     const kw = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
-      if (selectedProject && !item.tags.includes(selectedProject)) return false;
+      if (selectedProject === GENERAL_PROJECT_FILTER) {
+        if (item.tags.length > 0) return false;
+      } else if (selectedProject && !item.tags.includes(selectedProject)) {
+        return false;
+      }
       if (selectedTag && !item.personalTags.includes(selectedTag)) return false;
       if (typeFilter !== 'all' && item.type !== typeFilter) return false;
       if (sourceFilter === 'external_auto' && item.sourceKind !== 'external_auto') return false;
@@ -483,16 +536,22 @@ export function SpacePage() {
   };
 
   const handleCreateDoc = () => {
-    if (!currentUser) return;
-    void createDocument(currentUser.id, { project: selectedProject, tag: selectedTag });
+    if (!currentUser || !activeTeam) return;
+    void createDocument(currentUser.id, activeTeam.id, {
+      project: selectedProject,
+      tag: selectedTag,
+    });
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
-    if (!fileList || fileList.length === 0 || !currentUser) return;
+    if (!fileList || fileList.length === 0 || !currentUser || !activeTeam) return;
     const files = Array.from(fileList);
     e.target.value = '';
-    void uploadFiles(currentUser.id, files, { project: selectedProject, tag: selectedTag });
+    void uploadFiles(currentUser.id, activeTeam.id, files, {
+      project: selectedProject,
+      tag: selectedTag,
+    });
   };
 
   const handleAutoSaveMarkdown = (itemId: string, markdown: string) => {
@@ -656,28 +715,80 @@ export function SpacePage() {
   ) => {
     const isPersonal = scope === 'personal';
     const IconComp = isPersonal ? TagIcon : Folder;
-    const isAddingHere = addingTagScope === scope;
+    const isAddingHere = isPersonal && addingTagScope === scope;
 
     return (
       <>
         <div className="mt-5 mb-1.5 flex items-center justify-between px-4">
           <span className="text-[12px] font-medium text-tertiary">{sectionTitle}</span>
-          <button
-            type="button"
-            aria-label={isPersonal ? '新建 Tag' : '新建 Project'}
-            title={isPersonal ? '新建 Tag' : '新建 Project'}
-            onClick={() => {
-              setAddingTagScope(scope);
-              setNewTagDraft('');
-              window.setTimeout(() => newTagInputRef.current?.focus(), 20);
-            }}
-            className="flex size-5 items-center justify-center rounded text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
-          >
-            <Plus className="size-[13px]" />
-          </button>
+          {isPersonal && (
+            <button
+              type="button"
+              aria-label="新建 Tag"
+              title="新建 Tag"
+              onClick={() => {
+                setAddingTagScope('personal');
+                setNewTagDraft('');
+                window.setTimeout(() => newTagInputRef.current?.focus(), 20);
+              }}
+              className="flex size-5 items-center justify-center rounded text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+            >
+              <Plus className="size-[13px]" />
+            </button>
+          )}
         </div>
 
         <div className="space-y-0.5 px-2">
+          {/* Project 分组顶部：内置「通用」，以 Globe 图标与虚线分隔和具体项目区分 */}
+          {!isPersonal && (
+            <>
+              <div
+                style={{
+                  backgroundColor:
+                    !activeItemId && selectedProject === GENERAL_PROJECT_FILTER
+                      ? 'var(--se-row-active)'
+                      : undefined,
+                  color:
+                    !activeItemId && selectedProject === GENERAL_PROJECT_FILTER
+                      ? 'var(--se-sidebar-title)'
+                      : 'var(--se-sidebar-item)',
+                }}
+                className="group relative flex h-9 w-full items-center rounded-[10px] transition-colors hover:bg-[var(--se-row-hover)]"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleToggleSidebarFilter('team', GENERAL_PROJECT_FILTER)}
+                  title={
+                    !activeItemId && selectedProject === GENERAL_PROJECT_FILTER
+                      ? '再次点击取消筛选'
+                      : '筛选未绑定项目的团队通用资料'
+                  }
+                  className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-2.5 pr-1 text-left text-[13.5px] cursor-pointer"
+                >
+                  <Globe
+                    className={`size-[14px] shrink-0 ${
+                      !activeItemId && selectedProject === GENERAL_PROJECT_FILTER
+                        ? 'text-primary'
+                        : 'text-secondary'
+                    }`}
+                  />
+                  <span className="truncate font-medium">通用</span>
+                </button>
+                <span className="mr-1.5 flex size-7 shrink-0 items-center justify-center text-[12px] text-tertiary">
+                  {generalItemCount}
+                </span>
+              </div>
+
+              {tagList.length > 0 && (
+                <div
+                  aria-hidden="true"
+                  style={{ borderColor: 'var(--se-divider)' }}
+                  className="mx-2.5 my-1.5 border-t border-dashed"
+                />
+              )}
+            </>
+          )}
+
           {isAddingHere && (
             <div
               style={{ backgroundColor: 'var(--se-row-active)' }}
@@ -698,7 +809,7 @@ export function SpacePage() {
                     setNewTagDraft('');
                   }
                 }}
-                placeholder={isPersonal ? '输入标签名回车' : '输入项目名回车'}
+                placeholder="输入标签名回车"
                 className="min-w-0 flex-1 bg-transparent text-[13.5px] text-primary outline-none placeholder:text-tertiary"
               />
             </div>
@@ -706,7 +817,7 @@ export function SpacePage() {
 
           {tagList.length === 0 && !isAddingHere ? (
             <div className="px-2.5 py-1.5 text-[12px] text-tertiary">
-              {isPersonal ? '点击 + 新建 Tag' : '暂无 Project'}
+              {isPersonal ? '点击 + 新建 Tag' : '暂未加入项目权限群'}
             </div>
           ) : (
             tagList.map((tag) => {
@@ -714,9 +825,11 @@ export function SpacePage() {
               const isSelected =
                 !activeItemId &&
                 (isPersonal ? selectedTag === tag : selectedProject === tag);
-              const isMenuOpen = openTagMenuKey === menuKey;
+              const isMenuOpen = isPersonal && openTagMenuKey === menuKey;
               const isRenaming =
-                renamingTagTarget?.scope === scope && renamingTagTarget?.name === tag;
+                isPersonal &&
+                renamingTagTarget?.scope === scope &&
+                renamingTagTarget?.name === tag;
 
               if (isRenaming) {
                 return (
@@ -768,61 +881,69 @@ export function SpacePage() {
                     <span className="truncate">{tag}</span>
                   </button>
 
-                  <div className="relative mr-1.5 flex size-7 shrink-0 items-center justify-center">
-                    <span
-                      className={`text-[12px] text-tertiary transition-opacity ${
-                        isMenuOpen ? 'opacity-0' : 'opacity-100 group-hover:opacity-0'
-                      }`}
-                    >
+                  {isPersonal ? (
+                    <div className="relative mr-1.5 flex size-7 shrink-0 items-center justify-center">
+                      <span
+                        className={`text-[12px] text-tertiary transition-opacity ${
+                          isMenuOpen ? 'opacity-0' : 'opacity-100 group-hover:opacity-0'
+                        }`}
+                      >
+                        {counts[tag] ?? 0}
+                      </span>
+
+                      <div
+                        className={`absolute inset-0 flex items-center justify-center transition-opacity ${
+                          isMenuOpen
+                            ? 'opacity-100'
+                            : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100'
+                        }`}
+                      >
+                        <Menu
+                          onOpen={() => setOpenTagMenuKey(menuKey)}
+                          onClose={() =>
+                            setOpenTagMenuKey((prev) => (prev === menuKey ? null : prev))
+                          }
+                        >
+                          <Menu.Trigger>
+                            <button
+                              type="button"
+                              aria-label={`标签 ${tag} 更多操作`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="flex size-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer outline-none"
+                            >
+                              <DotsHorizontal className="size-[15px]" />
+                            </button>
+                          </Menu.Trigger>
+                          <Menu.Content
+                            side="right"
+                            align="start"
+                            sideOffset={6}
+                            width={124}
+                            minWidth={124}
+                          >
+                            <Menu.Item onSelect={() => beginRenameSidebarTag(scope, tag)}>
+                              <div className="flex items-center gap-2 text-[13px]">
+                                <EditPencil className="size-4 text-secondary" />
+                                <span>Rename</span>
+                              </div>
+                            </Menu.Item>
+                            <Menu.Item
+                              onSelect={() => setDeletingTagTarget({ scope, name: tag })}
+                            >
+                              <div className="flex items-center gap-2 text-[13px] text-danger">
+                                <Trash className="size-4 text-danger" />
+                                <span>Delete</span>
+                              </div>
+                            </Menu.Item>
+                          </Menu.Content>
+                        </Menu>
+                      </div>
+                    </div>
+                  ) : (
+                    <span className="mr-1.5 flex size-7 shrink-0 items-center justify-center text-[12px] text-tertiary">
                       {counts[tag] ?? 0}
                     </span>
-
-                    <div
-                      className={`absolute inset-0 flex items-center justify-center transition-opacity ${
-                        isMenuOpen
-                          ? 'opacity-100'
-                          : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100'
-                      }`}
-                    >
-                      <Menu
-                        onOpen={() => setOpenTagMenuKey(menuKey)}
-                        onClose={() =>
-                          setOpenTagMenuKey((prev) => (prev === menuKey ? null : prev))
-                        }
-                      >
-                        <Menu.Trigger>
-                          <button
-                            type="button"
-                            aria-label={`标签 ${tag} 更多操作`}
-                            onClick={(e) => e.stopPropagation()}
-                            className="flex size-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer outline-none"
-                          >
-                            <DotsHorizontal className="size-[15px]" />
-                          </button>
-                        </Menu.Trigger>
-                        <Menu.Content
-                          side="right"
-                          align="start"
-                          sideOffset={6}
-                          width={124}
-                          minWidth={124}
-                        >
-                          <Menu.Item onSelect={() => beginRenameSidebarTag(scope, tag)}>
-                            <div className="flex items-center gap-2 text-[13px]">
-                              <EditPencil className="size-4 text-secondary" />
-                              <span>Rename</span>
-                            </div>
-                          </Menu.Item>
-                          <Menu.Item onSelect={() => setDeletingTagTarget({ scope, name: tag })}>
-                            <div className="flex items-center gap-2 text-[13px] text-danger">
-                              <Trash className="size-4 text-danger" />
-                              <span>Delete</span>
-                            </div>
-                          </Menu.Item>
-                        </Menu.Content>
-                      </Menu>
-                    </div>
-                  </div>
+                  )}
                 </div>
               );
             })
@@ -841,64 +962,81 @@ export function SpacePage() {
       }}
       className="relative flex h-full shrink-0 flex-col border-r select-none"
     >
-      {/* 抬头行：Space + 就地搜索（与 Chat 保持一致） */}
+      {/* 抬头行：Space + 右侧团队切换图标（与 Chat 搜索图标同构） */}
       <div className="flex h-12 shrink-0 items-center justify-between px-4">
-        {sidebarSearchOpen ? (
-          <div className="flex w-full items-center gap-2">
-            <Search className="size-[15px] shrink-0 text-tertiary" />
-            <input
-              autoFocus
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                if (activeItemId) handleCloseItem();
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  setSidebarSearchOpen(false);
-                  setSearchQuery('');
-                }
-              }}
-              placeholder="Search space"
-              className="min-w-0 flex-1 bg-transparent text-[14px] text-primary outline-none placeholder:text-tertiary"
-            />
-            <Button
-              variant="ghost"
-              color="secondary"
-              size="xs"
-              uniform
-              pill={false}
-              aria-label="关闭搜索"
-              onClick={() => {
-                setSidebarSearchOpen(false);
-                setSearchQuery('');
-              }}
-              className="-mr-1 rounded-md text-secondary hover:text-primary"
+        <span
+          style={{ color: 'var(--se-sidebar-title)' }}
+          className="text-[18px] font-semibold tracking-tight"
+        >
+          Space
+        </span>
+
+        {activeTeam && (
+          <Menu>
+            <Menu.Trigger>
+              <Button
+                variant="ghost"
+                color="secondary"
+                size="sm"
+                uniform
+                pill={false}
+                aria-label="切换团队空间"
+                title={`切换团队（当前：${activeTeam.name}）`}
+                className="-mr-1 rounded-lg text-secondary hover:text-primary"
+              >
+                <ChevronUpDown className="size-[16px]" />
+              </Button>
+            </Menu.Trigger>
+            <Menu.Content
+              side="bottom"
+              align="end"
+              sideOffset={6}
+              width={220}
+              minWidth={220}
             >
-              <CloseBold className="size-[13px]" />
-            </Button>
-          </div>
-        ) : (
-          <>
-            <span
-              style={{ color: 'var(--se-sidebar-title)' }}
-              className="text-[18px] font-semibold tracking-tight"
-            >
-              Space
-            </span>
-            <Button
-              variant="ghost"
-              color="secondary"
-              size="sm"
-              uniform
-              pill={false}
-              aria-label="搜索团队空间"
-              onClick={() => setSidebarSearchOpen(true)}
-              className="-mr-1 rounded-lg text-secondary hover:text-primary"
-            >
-              <Search className="size-[16px]" />
-            </Button>
-          </>
+              <div className="px-2 py-1 text-[11px] font-medium text-tertiary">切换团队空间</div>
+              {teams.map((t) => {
+                const isSelected = t.id === activeTeam.id;
+                const myRole = getMemberRole(t, currentUser?.id);
+                return (
+                  <Menu.Item
+                    key={t.id}
+                    onSelect={() => {
+                      clearLocateTarget();
+                      selectTeam(t.id);
+                      closeMobileDrawer();
+                    }}
+                  >
+                    <div className="flex w-full items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="truncate text-[13px] text-primary">{t.name}</div>
+                        {myRole && (
+                          <div className="text-[11px] text-tertiary">
+                            {teamRoleLabel(myRole)}
+                          </div>
+                        )}
+                      </div>
+                      {isSelected && <Check className="size-3.5 shrink-0 text-primary" />}
+                    </div>
+                  </Menu.Item>
+                );
+              })}
+
+              <Menu.Separator />
+
+              <Menu.Item
+                onSelect={() => {
+                  closeMobileDrawer();
+                  navigate('/team');
+                }}
+              >
+                <div className="flex items-center gap-2 text-[13px]">
+                  <Group className="size-4 text-secondary" />
+                  <span>管理团队与项目</span>
+                </div>
+              </Menu.Item>
+            </Menu.Content>
+          </Menu>
         )}
       </div>
 
@@ -917,17 +1055,19 @@ export function SpacePage() {
                 ? 'var(--se-sidebar-title)'
                 : 'var(--se-sidebar-item)',
           }}
-          className="flex h-9 w-full items-center justify-between rounded-[10px] px-2.5 text-[14px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+          className="flex h-9 w-full items-center justify-between rounded-[10px] pl-2.5 pr-1.5 text-[14px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
         >
           <span className="flex items-center gap-2.5">
             <Stack className="size-[16px] shrink-0 text-secondary" />
             <span>All</span>
           </span>
-          <span className="text-[12px] text-tertiary">{items.length}</span>
+          <span className="flex size-7 shrink-0 items-center justify-center text-[12px] text-tertiary">
+            {items.length}
+          </span>
         </button>
       </div>
 
-      {/* 滚动区域：Project 与 Tag */}
+      {/* 滚动区域：Project（只读权限筛选）与 Tag（个人标签） */}
       <div className="flex-1 overflow-y-auto pb-4">
         {renderSidebarTagSection('team', 'Project', projects, projectCounts)}
         {renderSidebarTagSection('personal', 'Tag', personalTags, personalTagCounts)}
@@ -1126,19 +1266,32 @@ export function SpacePage() {
 
                   {/* Project + Tag 展示与编辑区（点击 Done 保存） */}
                   <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                    {activeItem.tags.map((proj) => (
+                    {activeItem.tags.length > 0 ? (
+                      activeItem.tags.map((proj) => (
+                        <span
+                          key={`proj-${proj}`}
+                          style={{
+                            backgroundColor: 'var(--se-row-active)',
+                            color: 'var(--se-sidebar-item)',
+                          }}
+                          className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px]"
+                        >
+                          <Folder className="size-[11px] text-tertiary" />
+                          <span>{proj}</span>
+                        </span>
+                      ))
+                    ) : (
                       <span
-                        key={`proj-${proj}`}
                         style={{
                           backgroundColor: 'var(--se-row-active)',
                           color: 'var(--se-sidebar-item)',
                         }}
                         className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px]"
                       >
-                        <Folder className="size-[11px] text-tertiary" />
-                        <span>{proj}</span>
+                        <Globe className="size-[11px] text-tertiary" />
+                        <span>通用</span>
                       </span>
-                    ))}
+                    )}
 
                     {activeItem.personalTags.map((tag) => (
                       <span
@@ -1173,25 +1326,20 @@ export function SpacePage() {
 
                   {detailTagEditorOpen && (
                     <div className="mt-3 space-y-3.5">
-                      {/* Project */}
+                      {/* Project（仅从当前团队已有项目中勾选） */}
                       <div className="space-y-2">
-                        <div className="flex items-center gap-1.5 text-[12px] font-medium text-secondary">
-                          <Folder className="size-[13px] text-tertiary" />
-                          <span>Project</span>
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                          <span className="flex items-center gap-1.5 font-medium text-secondary">
+                            <Folder className="size-[13px] text-tertiary" />
+                            <span>Project（可见范围）</span>
+                          </span>
+                          <span className="text-[11.5px] text-tertiary">
+                            {detailTagDraft.team.length === 0
+                              ? '未选项目时团队全员可见'
+                              : '参与任一所选项目的成员可见'}
+                          </span>
                         </div>
-                        <TagInput
-                          size="md"
-                          value={detailTagDraft.team.map((t) => ({ value: t, valid: true }))}
-                          onChange={(nextTags) =>
-                            updateDetailTagScopeDraft(
-                              'team',
-                              nextTags.map((t) => t.value),
-                            )
-                          }
-                          placeholder="输入 Project 后按回车或逗号…"
-                          delimiters={[',', '，', ' ']}
-                        />
-                        {projects.length > 0 && (
+                        {projects.length > 0 ? (
                           <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
                             {projects.map((t) => {
                               const active = detailTagDraft.team.includes(t);
@@ -1201,19 +1349,29 @@ export function SpacePage() {
                                   type="button"
                                   onClick={() => toggleQuickTagInDetail('team', t)}
                                   style={{
-                                    backgroundColor: active ? 'var(--se-row-active)' : 'transparent',
+                                    backgroundColor: active
+                                      ? 'var(--se-row-active)'
+                                      : 'transparent',
                                     borderColor: 'var(--se-divider)',
                                     color: active
                                       ? 'var(--se-sidebar-title)'
                                       : 'var(--color-text-secondary)',
                                   }}
-                                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
                                 >
-                                  {active && <Check className="size-[11px]" />}
+                                  {active ? (
+                                    <Check className="size-[11px]" />
+                                  ) : (
+                                    <Folder className="size-[11px] text-tertiary" />
+                                  )}
                                   <span>{t}</span>
                                 </button>
                               );
                             })}
+                          </div>
+                        ) : (
+                          <div className="text-[12px] text-tertiary">
+                            暂未加入任何项目权限群，条目保持团队全员可见（可在 Team 中管理项目）
                           </div>
                         )}
                       </div>
@@ -1331,11 +1489,19 @@ export function SpacePage() {
                           }}
                           className="inline-flex h-9 items-center gap-2 rounded-full pl-3.5 pr-2.5 text-[15px] font-semibold"
                         >
-                          <Folder className="size-[15px] text-secondary" />
-                          <span>{selectedProject}</span>
+                          {selectedProject === GENERAL_PROJECT_FILTER ? (
+                            <Globe className="size-[15px] text-secondary" />
+                          ) : (
+                            <Folder className="size-[15px] text-secondary" />
+                          )}
+                          <span>
+                            {selectedProject === GENERAL_PROJECT_FILTER
+                              ? '通用'
+                              : selectedProject}
+                          </span>
                           <button
                             type="button"
-                            aria-label={`取消筛选项目 ${selectedProject}`}
+                            aria-label={`取消筛选项目 ${selectedProject === GENERAL_PROJECT_FILTER ? '通用' : selectedProject}`}
                             title="取消 Project 筛选"
                             onClick={clearProjectFilter}
                             className="flex size-5 items-center justify-center rounded-full text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
@@ -1603,16 +1769,26 @@ export function SpacePage() {
                                 </span>
                               )}
 
-                              {item.tags.slice(0, 3).map((tag) => (
+                              {item.tags.length === 0 ? (
                                 <span
-                                  key={`proj-${tag}`}
                                   style={{ backgroundColor: 'var(--se-row-active)' }}
                                   className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[11px] text-secondary"
                                 >
-                                  <Folder className="size-[9.5px] text-tertiary" />
-                                  <span>{tag}</span>
+                                  <Globe className="size-[9.5px] text-tertiary" />
+                                  <span>通用</span>
                                 </span>
-                              ))}
+                              ) : (
+                                item.tags.slice(0, 3).map((tag) => (
+                                  <span
+                                    key={`proj-${tag}`}
+                                    style={{ backgroundColor: 'var(--se-row-active)' }}
+                                    className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[11px] text-secondary"
+                                  >
+                                    <Folder className="size-[9.5px] text-tertiary" />
+                                    <span>{tag}</span>
+                                  </span>
+                                ))
+                              )}
                               {item.personalTags.slice(0, 2).map((tag) => (
                                 <span
                                   key={`tag-${tag}`}
@@ -1747,9 +1923,17 @@ export function SpacePage() {
                           )}
                         </p>
 
-                        {(item.tags.length > 0 || item.personalTags.length > 0) && (
-                          <div className="mt-3 flex flex-wrap gap-1.5">
-                            {item.tags.slice(0, 3).map((tag) => (
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          {item.tags.length === 0 ? (
+                            <span
+                              style={{ backgroundColor: 'var(--se-row-active)' }}
+                              className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-secondary"
+                            >
+                              <Globe className="size-[9.5px] text-tertiary" />
+                              <span>通用</span>
+                            </span>
+                          ) : (
+                            item.tags.slice(0, 3).map((tag) => (
                               <span
                                 key={`proj-${tag}`}
                                 style={{ backgroundColor: 'var(--se-row-active)' }}
@@ -1758,19 +1942,19 @@ export function SpacePage() {
                                 <Folder className="size-[9.5px] text-tertiary" />
                                 <span>{tag}</span>
                               </span>
-                            ))}
-                            {item.personalTags.slice(0, 2).map((tag) => (
-                              <span
-                                key={`tag-${tag}`}
-                                style={{ borderColor: 'var(--se-divider)' }}
-                                className="inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[11px] text-secondary"
-                              >
-                                <TagIcon className="size-[9px] text-tertiary" />
-                                <span>{tag}</span>
-                              </span>
-                            ))}
-                          </div>
-                        )}
+                            ))
+                          )}
+                          {item.personalTags.slice(0, 2).map((tag) => (
+                            <span
+                              key={`tag-${tag}`}
+                              style={{ borderColor: 'var(--se-divider)' }}
+                              className="inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[11px] text-secondary"
+                            >
+                              <TagIcon className="size-[9px] text-tertiary" />
+                              <span>{tag}</span>
+                            </span>
+                          ))}
+                        </div>
                       </button>
 
                       <div
@@ -1950,28 +2134,21 @@ export function SpacePage() {
             </div>
 
             <p className="mt-1.5 text-[12.5px] text-tertiary">
-              可同时关联 Project 与 Tag 便于交叉筛选；点击 Done 后统一保存。
+              Project 决定团队内的可见范围，Tag 仅用于你的个人整理；点击 Done 保存。
             </p>
 
-            {/* Project */}
+            {/* Project（仅从已有项目中勾选） */}
             <div className="mt-4 space-y-2">
-              <div className="flex items-center gap-1.5 text-[12px] font-medium text-secondary">
-                <Folder className="size-[13px] text-tertiary" />
-                <span>Project</span>
+              <div className="flex items-center justify-between gap-2 text-[12px]">
+                <span className="flex items-center gap-1.5 font-medium text-secondary">
+                  <Folder className="size-[13px] text-tertiary" />
+                  <span>Project（可见范围）</span>
+                </span>
+                <span className="text-[11.5px] text-tertiary">
+                  {tagModalDraft.team.length === 0 ? '全员可见' : '任一项目成员可见'}
+                </span>
               </div>
-              <TagInput
-                size="md"
-                value={tagModalDraft.team.map((t) => ({ value: t, valid: true }))}
-                onChange={(nextTags) =>
-                  updateTagModalScopeDraft(
-                    'team',
-                    nextTags.map((t) => t.value),
-                  )
-                }
-                placeholder="输入 Project 后按回车或逗号…"
-                delimiters={[',', '，', ' ']}
-              />
-              {projects.length > 0 && (
+              {projects.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5 pt-0.5">
                   {projects.map((t) => {
                     const active = tagModalDraft.team.includes(t);
@@ -1987,13 +2164,21 @@ export function SpacePage() {
                             ? 'var(--se-sidebar-title)'
                             : 'var(--color-text-secondary)',
                         }}
-                        className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[12px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[12px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
                       >
-                        {active && <Check className="size-[11px]" />}
+                        {active ? (
+                          <Check className="size-[11px]" />
+                        ) : (
+                          <Folder className="size-[11px] text-tertiary" />
+                        )}
                         <span>{t}</span>
                       </button>
                     );
                   })}
+                </div>
+              ) : (
+                <div className="text-[12px] text-tertiary">
+                  暂未加入项目权限群，条目保持团队全员可见
                 </div>
               )}
             </div>

@@ -5,6 +5,8 @@ import { Button } from '@openai/apps-sdk-ui/components/Button';
 import {
   Check,
   ExternalLink,
+  Group,
+  GroupFilled,
   Home,
   Logout,
   Moon,
@@ -15,6 +17,7 @@ import { Menu } from '@openai/apps-sdk-ui/components/Menu';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
 import { useSpaceStore } from '@/stores/useSpaceStore';
+import { useTeamStore } from '@/stores/useTeamStore';
 import { useThemeStore } from '@/stores/useThemeStore';
 
 /**
@@ -67,6 +70,7 @@ export function AppShell() {
   const { currentUser, demoUsers, switchDemoUser, openRoleInNewTab, logout } = useAuthStore();
   const { toggleSidebar, syncViewport } = useLayoutStore();
   const { mode, toggleMode } = useThemeStore();
+  const loadTeams = useTeamStore((s) => s.loadTeams);
 
   useEffect(() => {
     const onResize = () => syncViewport(window.innerWidth);
@@ -74,6 +78,12 @@ export function AppShell() {
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, [syncViewport]);
+
+  useEffect(() => {
+    if (currentUser?.id) {
+      void loadTeams(currentUser.id);
+    }
+  }, [currentUser?.id, loadTeams]);
 
   return (
     <div
@@ -92,14 +102,14 @@ export function AppShell() {
           <Button
             variant="ghost"
             color="secondary"
-            size="md"
+            size="sm"
             uniform
             pill={false}
             aria-label="折叠或展开侧边栏"
             onClick={toggleSidebar}
             className="rounded-lg text-secondary hover:text-primary"
           >
-            <Sidebar className="size-[18px]" />
+            <Sidebar className="size-[15px]" />
           </Button>
 
           <nav className="flex flex-col items-center gap-1.5" aria-label="主导航">
@@ -136,6 +146,24 @@ export function AppShell() {
                   <SpaceFilledIcon className="size-[18px]" />
                 ) : (
                   <SpaceOutlineIcon className="size-[18px]" />
+                )
+              }
+            </NavLink>
+
+            <NavLink
+              to="/team"
+              title="团队与项目 (Team)"
+              className="flex size-9 items-center justify-center rounded-[10px] transition-colors"
+              style={({ isActive }) => ({
+                backgroundColor: isActive ? 'var(--se-rail-active)' : 'transparent',
+                color: isActive ? 'var(--color-text)' : 'var(--color-text-secondary)',
+              })}
+            >
+              {({ isActive }) =>
+                isActive ? (
+                  <GroupFilled className="size-[18px]" />
+                ) : (
+                  <Group className="size-[18px]" />
                 )
               }
             </NavLink>
