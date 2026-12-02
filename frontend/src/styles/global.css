@@ -21,25 +21,73 @@
   --se-popover-card-bg: rgba(36, 38, 42, 0.94);
   --se-popover-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   --se-link-color: #62a4fa;
+
+  /* Chat 横向时间线语义色（Dark） */
+  --se-tl-surface: #141517;
+  --se-tl-axis: rgba(255, 255, 255, 0.22);
+  --se-tl-coral-accent: #e46a61;
+  --se-tl-coral-bg: rgba(228, 106, 97, 0.085);
+  --se-tl-coral-border: rgba(228, 106, 97, 0.30);
+  --se-tl-coral-halo: rgba(228, 106, 97, 0.28);
+  --se-tl-blue-accent: #5fa2e6;
+  --se-tl-blue-bg: rgba(95, 162, 230, 0.09);
+  --se-tl-blue-border: rgba(95, 162, 230, 0.32);
+  --se-tl-blue-halo: rgba(95, 162, 230, 0.28);
+  --se-tl-green-accent: #44b883;
+  --se-tl-green-bg: rgba(68, 184, 131, 0.09);
+  --se-tl-green-border: rgba(68, 184, 131, 0.32);
+  --se-tl-green-halo: rgba(68, 184, 131, 0.28);
+  --se-tl-amber-accent: #e0a34c;
+  --se-tl-amber-bg: rgba(224, 163, 76, 0.09);
+  --se-tl-amber-border: rgba(224, 163, 76, 0.32);
+  --se-tl-amber-halo: rgba(224, 163, 76, 0.28);
+  --se-tl-neutral-accent: #e6e8ec;
+  --se-tl-neutral-bg: rgba(255, 255, 255, 0.03);
+  --se-tl-neutral-border: rgba(255, 255, 255, 0.14);
+  --se-tl-neutral-halo: rgba(255, 255, 255, 0.22);
 }
 
 [data-theme='light'] {
-  --se-rail-bg: #f0f1f3;
-  --se-sidebar-bg: #f7f7f8;
+  --se-rail-bg: #fafafa;
+  --se-sidebar-bg: #f9f9fa;
   --se-canvas-bg: #ffffff;
-  --se-composer-bg: #f3f4f6;
-  --se-user-bubble-bg: #1b5ec9;
-  --se-user-bubble-fg: #ffffff;
-  --se-row-active: #e6e7eb;
+  --se-composer-bg: #f4f5f7;
+  --se-user-bubble-bg: #e9f3ff;
+  --se-user-bubble-fg: #133155;
+  --se-row-active: #eceef0;
   --se-row-hover: rgba(13, 13, 13, 0.045);
-  --se-rail-active: rgba(13, 13, 13, 0.09);
-  --se-divider: rgba(13, 13, 13, 0.08);
+  --se-rail-active: rgba(13, 13, 13, 0.065);
+  --se-divider: rgba(13, 13, 13, 0.07);
   --se-sidebar-title: #0d0d0d;
   --se-sidebar-item: #1f2023;
   --se-card-bg: #f7f7f8;
   --se-popover-card-bg: rgba(255, 255, 255, 0.96);
   --se-popover-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
   --se-link-color: #1962d1;
+
+  /* Chat 横向时间线语义色（Light） */
+  --se-tl-surface: #fafafa;
+  --se-tl-axis: rgba(13, 13, 13, 0.18);
+  --se-tl-coral-accent: #cc443b;
+  --se-tl-coral-bg: rgba(204, 68, 59, 0.06);
+  --se-tl-coral-border: rgba(204, 68, 59, 0.28);
+  --se-tl-coral-halo: rgba(204, 68, 59, 0.20);
+  --se-tl-blue-accent: #226ec2;
+  --se-tl-blue-bg: rgba(34, 110, 194, 0.06);
+  --se-tl-blue-border: rgba(34, 110, 194, 0.28);
+  --se-tl-blue-halo: rgba(34, 110, 194, 0.20);
+  --se-tl-green-accent: #1d8a58;
+  --se-tl-green-bg: rgba(29, 138, 88, 0.06);
+  --se-tl-green-border: rgba(29, 138, 88, 0.28);
+  --se-tl-green-halo: rgba(29, 138, 88, 0.20);
+  --se-tl-amber-accent: #b87416;
+  --se-tl-amber-bg: rgba(184, 116, 22, 0.06);
+  --se-tl-amber-border: rgba(184, 116, 22, 0.28);
+  --se-tl-amber-halo: rgba(184, 116, 22, 0.20);
+  --se-tl-neutral-accent: #181a1f;
+  --se-tl-neutral-bg: rgba(13, 13, 13, 0.025);
+  --se-tl-neutral-border: rgba(13, 13, 13, 0.14);
+  --se-tl-neutral-halo: rgba(13, 13, 13, 0.14);
 }
 
 html,
@@ -69,6 +117,31 @@ body,
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--alpha-30);
+}
+
+.se-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.se-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Chat 引用跳进 Space 查看原文时的定位框选高亮（纯 outline + 背景色，零 padding/margin 改动，绝不引发文字跳动） */
+.se-locate-flash {
+  background-color: rgba(98, 164, 250, 0.12) !important;
+  outline: 1.5px solid rgba(98, 164, 250, 0.72);
+  outline-offset: 6px;
+  border-radius: 6px;
+  transition: background-color 0.65s ease, outline-color 0.65s ease;
+}
+
+.se-locate-flash-fade {
+  background-color: transparent !important;
+  outline: 1.5px solid transparent;
+  outline-offset: 6px;
+  border-radius: 6px;
+  transition: background-color 0.65s ease, outline-color 0.65s ease;
 }
 
 /* Space 所见即所得文档编辑器排版（豆包 / ChatGPT Canvas 风格） */

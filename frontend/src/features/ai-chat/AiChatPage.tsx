@@ -26,9 +26,11 @@ import {
 import { Markdown } from '@openai/apps-sdk-ui/components/Markdown';
 import { Menu } from '@openai/apps-sdk-ui/components/Menu';
 import { ShimmerText } from '@openai/apps-sdk-ui/components/ShimmerText';
+import { ChatTimeline } from '@/features/ai-chat/ChatTimeline';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useChatStore } from '@/stores/useChatStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
+import { useSpaceStore } from '@/stores/useSpaceStore';
 import type { EvidenceCitation } from '@/types/domain';
 
 function SourceTypeIcon({
@@ -539,7 +541,10 @@ export function AiChatPage() {
                     <p className="text-[12.5px] leading-[1.6] text-secondary">{cit.snippet}</p>
                     <button
                       type="button"
-                      onClick={() => navigate(`/space?item=${encodeURIComponent(cit.targetId)}`)}
+                      onClick={() => {
+                        useSpaceStore.getState().openItemWithLocate(cit.targetId, cit.snippet);
+                        navigate('/space');
+                      }}
                       style={{ color: 'var(--se-link-color)' }}
                       className="mt-2 inline-flex items-center gap-1 text-[12px] hover:underline cursor-pointer"
                     >
@@ -733,9 +738,18 @@ export function AiChatPage() {
                                   </div>
                                 )}
 
-                                <div className="w-full text-[15px] leading-[1.7] text-primary">
-                                  <Markdown>{msg.content}</Markdown>
-                                </div>
+                                {msg.timeline && (
+                                  <ChatTimeline
+                                    timeline={msg.timeline}
+                                    onSelectCitation={handleInspectCitation}
+                                  />
+                                )}
+
+                                {msg.content && (
+                                  <div className="w-full text-[15px] leading-[1.7] text-primary">
+                                    <Markdown>{msg.content}</Markdown>
+                                  </div>
+                                )}
 
                                 {/* 内联蓝色引用链接（贴近原版截图样式，点击展开右侧 Sources 原文片段） */}
                                 {msg.citations && msg.citations.length > 0 && (

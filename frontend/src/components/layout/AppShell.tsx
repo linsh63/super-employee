@@ -14,6 +14,7 @@ import {
 import { Menu } from '@openai/apps-sdk-ui/components/Menu';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
+import { useSpaceStore } from '@/stores/useSpaceStore';
 import { useThemeStore } from '@/stores/useThemeStore';
 
 /**
@@ -123,6 +124,7 @@ export function AppShell() {
             <NavLink
               to="/space"
               title="团队空间 (Space)"
+              onClick={() => useSpaceStore.getState().clearLocateTarget()}
               className="flex size-9 items-center justify-center rounded-[10px] transition-colors"
               style={({ isActive }) => ({
                 backgroundColor: isActive ? 'var(--se-rail-active)' : 'transparent',

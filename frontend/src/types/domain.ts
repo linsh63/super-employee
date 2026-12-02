@@ -67,6 +67,33 @@ export interface RegressionComparison {
 
 export type AiSessionCategory = 'general' | 'private_delivery' | 'regression';
 
+/** 横向交错时间线数据契约（供 Chat 回答按需挂载，后端适配直接返回此结构即可） */
+export type TimelineTone = 'coral' | 'blue' | 'green' | 'amber' | 'neutral';
+
+export interface TimelineLegendItem {
+  key: string;
+  label: string;
+  tone: TimelineTone;
+}
+
+export interface TimelineEventItem {
+  id: string;
+  date: string;
+  title: string;
+  subtitle?: string;
+  /** 对应 legend.key；未传或未命中时按 neutral 单色渲染 */
+  categoryKey?: string;
+  /** 可选：关联本条回答 citations[].id，点击卡片可直接联动右侧 Sources 查看原文 */
+  citationId?: string;
+}
+
+export interface AiTimelineBlock {
+  title: string;
+  /** 可选图例：为空或不传则不显示图例并采用统一中性单色 */
+  legend?: TimelineLegendItem[];
+  events: TimelineEventItem[];
+}
+
 export interface AiMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -80,6 +107,7 @@ export interface AiMessage {
   thoughtSummary?: string;
   answerStatus?: AnswerStatus;
   citations?: EvidenceCitation[];
+  timeline?: AiTimelineBlock;
   regression?: RegressionComparison;
 }
 

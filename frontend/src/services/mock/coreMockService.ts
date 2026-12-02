@@ -130,7 +130,8 @@ export const coreMockService: ICoreServices = {
           });
 
           let answerStatus: AiMessage['answerStatus'] = 'answered';
-          let thoughtSummary = `已回答 · 已按「${user.name}」的可见项目范围完成检索`;
+          let thoughtSummary = `已回答 · 已按「${user.name}」的可见范围完成事实检索`;
+          let timeline: AiMessage['timeline'];
           let replyContent = `已根据你当前有权限访问的项目资料核对完「${text}」：\n\n目前该事项以现行生效规范为准。如需我继续细查某个具体项目（如 \`星河会员体系\` 或 \`极光增长活动\`），直接告诉我项目名称即可。`;
           let citations: AiMessage['citations'] = [
             {
@@ -144,7 +145,110 @@ export const coreMockService: ICoreServices = {
             },
           ];
 
-          if (text.includes('几天') || text.includes('提前')) {
+          if (
+            text.includes('时间线') ||
+            text.includes('演进') ||
+            text.includes('历史') ||
+            text.includes('不区分颜色')
+          ) {
+            const monochrome = text.includes('不区分颜色') || text.includes('单色');
+            answerStatus = 'answered';
+            thoughtSummary = monochrome
+              ? '已按时间顺序汇总关键事实（单色模式）'
+              : '已按时间顺序汇总关键事实（按信息来源类型着色）';
+            timeline = {
+              title: '星河会员规则演进 · 2026.11—12',
+              legend: monochrome
+                ? undefined
+                : [
+                    { key: 'document', label: '文档', tone: 'blue' },
+                    { key: 'meeting', label: '会议纪要', tone: 'green' },
+                    { key: 'group_chat', label: '群聊记录', tone: 'coral' },
+                  ],
+              events: [
+                {
+                  id: 'dyn-ev-1',
+                  date: '2026.11.10',
+                  title: '黑卡权益手册发布',
+                  subtitle: '生日券支持叠加满减',
+                  categoryKey: monochrome ? undefined : 'document',
+                  citationId: 'cit-dyn-vip',
+                },
+                {
+                  id: 'dyn-ev-2',
+                  date: '2026.11.18',
+                  title: '补贴审批规范入库',
+                  subtitle: '单笔超 ¥1,000 总监审批',
+                  categoryKey: monochrome ? undefined : 'document',
+                  citationId: 'cit-dyn-sub',
+                },
+                {
+                  id: 'dyn-ev-3',
+                  date: '2026.11.24',
+                  title: '策略双周会复盘',
+                  subtitle: '维持 ¥1,000 审批线至月末',
+                  categoryKey: monochrome ? undefined : 'meeting',
+                  citationId: 'cit-dyn-q4',
+                },
+                {
+                  id: 'dyn-ev-4',
+                  date: '2026.12.02 10:30',
+                  title: '12月风控对齐会',
+                  subtitle: '黑卡拟改发 ¥200 无门槛券',
+                  categoryKey: monochrome ? undefined : 'meeting',
+                  citationId: 'cit-dyn-mtg12',
+                },
+                {
+                  id: 'dyn-ev-5',
+                  date: '2026.12.02 14:10',
+                  title: '策略群提出收紧门槛',
+                  subtitle: '单笔超 ¥500 拟走总监审批',
+                  categoryKey: monochrome ? undefined : 'group_chat',
+                  citationId: 'cit-dyn-grp',
+                },
+              ],
+            };
+            replyContent = monochrome
+              ? '已切换为**无颜色区分的单色横向时间轴**，按时间顺序展示 5 条关键事实。节点等距分布，点击卡片可在右侧查看原文出处。'
+              : '已整理为横向时间轴（按**文档 / 会议纪要 / 群聊记录**分色），节点等距分布，点击任意卡片可直接在右侧 Sources 核对原文。';
+            citations = [
+              {
+                id: 'cit-dyn-vip',
+                targetType: 'document',
+                targetId: 'doc-xh-vip',
+                sourceTitle: '星河黑卡权益手册.md',
+                snippet: '黑卡会员生日当月可享 1 张专属礼遇券，支持与平台常规满减活动叠加使用。',
+              },
+              {
+                id: 'cit-dyn-sub',
+                targetType: 'document',
+                targetId: 'doc-xh-subsidy',
+                sourceTitle: '星河会员补贴与审批规范.md',
+                snippet: '第三条：单笔用户补贴金额超过 ¥1,000（不含）时，须经业务总监线上审批后方可发放。',
+              },
+              {
+                id: 'cit-dyn-q4',
+                targetType: 'meeting',
+                targetId: 'mtg-xh-q4',
+                sourceTitle: '11月星河会员策略双周会纪要',
+                snippet: '单笔补贴 ¥1,000 总监审批门槛继续沿用至本月末。',
+              },
+              {
+                id: 'cit-dyn-mtg12',
+                targetType: 'meeting',
+                targetId: 'mtg-xh-pending',
+                sourceTitle: '星河 12 月会员权益与风控对齐会',
+                snippet: '下周一起倾向改为发一张 200 元无门槛专属券，不再叠加满减。',
+              },
+              {
+                id: 'cit-dyn-grp',
+                targetType: 'group_message',
+                targetId: 'grp-xinghe',
+                sourceTitle: '星河会员策略群 · 12月2日讨论归档',
+                snippet: '下周起星河单笔补贴超过 ¥500 就需要总监审批，原来 ¥1,000 的老标准准备调整。',
+              },
+            ];
+          } else if (text.includes('几天') || text.includes('提前')) {
             answerStatus = 'needs_clarification';
             thoughtSummary = '需要澄清 · 命中多个并行项目的差异口径';
             replyContent =
@@ -207,6 +311,7 @@ export const coreMockService: ICoreServices = {
             thoughtSummary,
             answerStatus,
             citations,
+            timeline,
           });
         }, delayMs);
       });

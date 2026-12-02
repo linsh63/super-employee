@@ -112,6 +112,91 @@ function triggerMarkdownDownload(item: SpaceItem) {
   URL.revokeObjectURL(url);
 }
 
+function normalizeLocateText(text: string): string {
+  return text.replace(/[\s，。、；：！？,.!?;:（）()【】[\]「」“”"'`*_~-]/g, '').toLowerCase();
+}
+
+function locateAndHighlightReadonlyText(
+  container: HTMLElement,
+  snippet: string,
+  onComplete?: () => void,
+): (() => void) | undefined {
+  const trimmed = snippet.trim();
+  if (!trimmed) return;
+
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  const segments: Array<{ node: Text; offset: number }> = [];
+  let normText = '';
+
+  let current = walker.nextNode();
+  while (current) {
+    const textNode = current as Text;
+    const raw = textNode.nodeValue ?? '';
+    for (let i = 0; i < raw.length; i += 1) {
+      const ch = normalizeLocateText(raw[i]);
+      if (ch) {
+        normText += ch;
+        segments.push({ node: textNode, offset: i });
+      }
+    }
+    current = walker.nextNode();
+  }
+
+  if (!normText) return;
+
+  const fullNorm = normalizeLocateText(trimmed);
+  const candidates: string[] = [];
+  if (fullNorm) {
+    candidates.push(fullNorm);
+    for (const len of [28, 18, 12, 7]) {
+      if (fullNorm.length > len) candidates.push(fullNorm.slice(0, len));
+    }
+  }
+  for (const part of trimmed.split(/[，。；：！？\n]/)) {
+    const pNorm = normalizeLocateText(part);
+    if (pNorm.length >= 4) {
+      candidates.push(pNorm);
+      if (pNorm.length > 8) candidates.push(pNorm.slice(0, 8));
+      if (pNorm.length > 5) candidates.push(pNorm.slice(0, 5));
+    }
+  }
+  if (fullNorm.length >= 4) {
+    for (let i = 0; i <= fullNorm.length - 4; i += 2) {
+      candidates.push(fullNorm.slice(i, i + 4));
+    }
+  }
+
+  for (const needle of candidates) {
+    const idx = normText.indexOf(needle);
+    if (idx !== -1 && idx < segments.length) {
+      const hit = segments[idx];
+      const blockEl =
+        hit.node.parentElement?.closest('p, li, blockquote, h1, h2, h3') ??
+        hit.node.parentElement;
+      if (blockEl instanceof HTMLElement) {
+        blockEl.classList.remove('se-locate-flash-fade');
+        blockEl.classList.add('se-locate-flash');
+        blockEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        let fadeTimer: number | null = null;
+        const holdTimer = window.setTimeout(() => {
+          blockEl.classList.remove('se-locate-flash');
+          blockEl.classList.add('se-locate-flash-fade');
+          fadeTimer = window.setTimeout(() => {
+            blockEl.classList.remove('se-locate-flash-fade');
+            onComplete?.();
+          }, 680);
+        }, 4000);
+        return () => {
+          window.clearTimeout(holdTimer);
+          if (fadeTimer !== null) window.clearTimeout(fadeTimer);
+          blockEl.classList.remove('se-locate-flash', 'se-locate-flash-fade');
+        };
+      }
+      return;
+    }
+  }
+}
+
 export function SpacePage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const currentUser = useAuthStore((s) => s.currentUser);
@@ -123,10 +208,13 @@ export function SpacePage() {
     selectedTag,
     activeItemId,
     editingOnOpen,
+    locateTarget,
     loadSpace,
     selectAllView,
     selectTagView,
     openItem,
+    openItemWithLocate,
+    clearLocateTarget,
     closeItem,
     consumeEditingOnOpen,
     createTag,
@@ -185,6 +273,7 @@ export function SpacePage() {
   const newTagInputRef = useRef<HTMLInputElement>(null);
   const renameTagInputRef = useRef<HTMLInputElement>(null);
   const renameModalInputRef = useRef<HTMLInputElement>(null);
+  const readonlyContentRef = useRef<HTMLDivElement>(null);
   const tagModalDraftRef = useRef<string[]>([]);
   const detailTagDraftRef = useRef<string[]>([]);
 
@@ -194,22 +283,33 @@ export function SpacePage() {
     }
   }, [currentUser, loadedForUserId, loadSpace]);
 
-  // 支持从 Chat 引用跳转直达对应文件：/space?item=<id>
+  // 兼容直接通过 URL /space?item=<id>&locate=<snippet> 打开（写入全局 Store，避免 StrictMode 丢失状态）
   useEffect(() => {
     const requestedItemId = searchParams.get('item');
     if (!requestedItemId || items.length === 0) return;
     if (items.some((it) => it.id === requestedItemId)) {
-      openItem(requestedItemId);
+      const requestedLocate = searchParams.get('locate')?.trim() ?? '';
+      if (requestedLocate) {
+        openItemWithLocate(requestedItemId, requestedLocate);
+      } else {
+        openItem(requestedItemId);
+      }
       const next = new URLSearchParams(searchParams);
       next.delete('item');
+      next.delete('locate');
       setSearchParams(next, { replace: true });
     }
-  }, [searchParams, items, openItem, setSearchParams]);
+  }, [searchParams, items, openItem, openItemWithLocate, setSearchParams]);
 
   const activeItem = useMemo(
     () => items.find((it) => it.id === activeItemId) ?? null,
     [items, activeItemId],
   );
+
+  const activeLocateSnippet =
+    activeItem && locateTarget && locateTarget.itemId === activeItem.id
+      ? locateTarget.snippet
+      : null;
 
   // 切换打开的文件时同步标题草稿
   useEffect(() => {
@@ -225,6 +325,51 @@ export function SpacePage() {
       consumeEditingOnOpen();
     }
   }, [activeItem?.id, editingOnOpen, consumeEditingOnOpen]);
+
+  // 用户手动切到别的视图或文件时清理引用定位高亮
+  const handleSelectAllView = () => {
+    clearLocateTarget();
+    selectAllView();
+    closeMobileDrawer();
+  };
+
+  const handleSelectTagView = (tag: string) => {
+    clearLocateTarget();
+    selectTagView(tag);
+    closeMobileDrawer();
+  };
+
+  const handleOpenItemManually = (
+    itemId: string,
+    options?: { startEditing?: boolean; preserveRecentsOrder?: boolean },
+  ) => {
+    clearLocateTarget();
+    openItem(itemId, options);
+  };
+
+  const handleCloseItem = () => {
+    clearLocateTarget();
+    closeItem();
+  };
+
+  // 只读事实（会议纪要 / 群聊记录）从 Chat 跳转查看原文时，独立高亮命中段落 4 秒并滚动居中
+  useEffect(() => {
+    if (!activeItem || activeItem.type === 'document' || !activeLocateSnippet) return;
+    let cleanupHighlight: (() => void) | undefined;
+    const raf = window.requestAnimationFrame(() => {
+      if (readonlyContentRef.current) {
+        cleanupHighlight = locateAndHighlightReadonlyText(
+          readonlyContentRef.current,
+          activeLocateSnippet,
+          clearLocateTarget,
+        );
+      }
+    });
+    return () => {
+      window.cancelAnimationFrame(raf);
+      cleanupHighlight?.();
+    };
+  }, [activeItem?.id, activeItem?.type, activeLocateSnippet, locateTarget?.nonce]);
 
   // Esc 关闭模态框
   useEffect(() => {
@@ -476,7 +621,7 @@ export function SpacePage() {
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
-                if (activeItemId) closeItem();
+                if (activeItemId) handleCloseItem();
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Escape') {
@@ -531,10 +676,7 @@ export function SpacePage() {
       <div className="px-2 pt-0.5">
         <button
           type="button"
-          onClick={() => {
-            selectAllView();
-            closeMobileDrawer();
-          }}
+          onClick={handleSelectAllView}
           style={{
             backgroundColor: !selectedTag && !activeItemId ? 'var(--se-row-active)' : undefined,
             color: !selectedTag && !activeItemId ? 'var(--se-sidebar-title)' : 'var(--se-sidebar-item)',
@@ -638,10 +780,7 @@ export function SpacePage() {
               >
                 <button
                   type="button"
-                  onClick={() => {
-                    selectTagView(tag);
-                    closeMobileDrawer();
-                  }}
+                  onClick={() => handleSelectTagView(tag)}
                   className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-2.5 pr-1 text-left text-[13.5px] cursor-pointer"
                 >
                   <TagIcon className="size-[14px] shrink-0 text-tertiary" />
@@ -721,7 +860,7 @@ export function SpacePage() {
                   key={item.id}
                   type="button"
                   onClick={() => {
-                    openItem(item.id, { preserveRecentsOrder: true });
+                    handleOpenItemManually(item.id, { preserveRecentsOrder: true });
                     closeMobileDrawer();
                   }}
                   style={{
@@ -809,7 +948,7 @@ export function SpacePage() {
                   pill={false}
                   aria-label="返回列表"
                   title="返回列表"
-                  onClick={closeItem}
+                  onClick={handleCloseItem}
                   className="-ml-1 rounded-lg text-secondary hover:text-primary"
                 >
                   <ChevronLeft className="size-[16px]" />
@@ -1025,11 +1164,17 @@ export function SpacePage() {
                     key={activeItem.id}
                     initialMarkdown={activeItem.content}
                     autoFocus
+                    locateText={activeLocateSnippet}
+                    locateNonce={locateTarget?.nonce ?? 0}
+                    onLocateComplete={clearLocateTarget}
                     onSaveMarkdown={(md) => handleAutoSaveMarkdown(activeItem.id, md)}
                     onDirtyStateChange={setIsSavingDoc}
                   />
                 ) : (
-                  <div className="text-[15px] leading-[1.8] text-primary">
+                  <div
+                    ref={readonlyContentRef}
+                    className="text-[15px] leading-[1.8] text-primary"
+                  >
                     <Markdown>{activeItem.content}</Markdown>
                   </div>
                 )}
@@ -1252,7 +1397,7 @@ export function SpacePage() {
                       >
                         <button
                           type="button"
-                          onClick={() => openItem(item.id)}
+                          onClick={() => handleOpenItemManually(item.id)}
                           className="flex min-w-0 flex-1 items-center gap-3.5 text-left cursor-pointer"
                         >
                           {/* 左侧缩略图标块 */}
@@ -1388,7 +1533,7 @@ export function SpacePage() {
                     >
                       <button
                         type="button"
-                        onClick={() => openItem(item.id)}
+                        onClick={() => handleOpenItemManually(item.id)}
                         className="flex flex-1 flex-col text-left cursor-pointer"
                       >
                         <div className="mb-2.5 flex items-center justify-between gap-2">

@@ -3,6 +3,12 @@ import { services } from '@/services/registry';
 import { useAsyncTaskStore } from '@/stores/useAsyncTaskStore';
 import type { SpaceItem } from '@/types/domain';
 
+export interface SpaceLocateTarget {
+  itemId: string;
+  snippet: string;
+  nonce: number;
+}
+
 interface SpaceState {
   items: SpaceItem[];
   tags: string[];
@@ -11,6 +17,8 @@ interface SpaceState {
   selectedTag: string | null;
   activeItemId: string | null;
   editingOnOpen: boolean;
+  /** Chat 引用跳转查看原文时的定位目标（存于全局 Store，不受 StrictMode 二次挂载影响） */
+  locateTarget: SpaceLocateTarget | null;
 
   loadSpace: (userId: string) => Promise<void>;
   selectAllView: () => void;
@@ -19,6 +27,8 @@ interface SpaceState {
     itemId: string,
     options?: { startEditing?: boolean; preserveRecentsOrder?: boolean },
   ) => void;
+  openItemWithLocate: (itemId: string, snippet: string) => void;
+  clearLocateTarget: () => void;
   closeItem: () => void;
   consumeEditingOnOpen: () => void;
 
@@ -46,6 +56,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   selectedTag: null,
   activeItemId: null,
   editingOnOpen: false,
+  locateTarget: null,
 
   async loadSpace(userId) {
     const [items, tags] = await Promise.all([
@@ -54,6 +65,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
     ]);
     const itemIdSet = new Set(items.map((it) => it.id));
     const currentActive = get().activeItemId;
+    const currentLocate = get().locateTarget;
     const currentRecents = get().recentIds.filter((id) => itemIdSet.has(id));
     const nextRecents =
       currentRecents.length > 0 ? currentRecents : items.slice(0, 3).map((it) => it.id);
@@ -64,17 +76,18 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
       recentIds: nextRecents,
       loadedForUserId: userId,
       activeItemId: currentActive && itemIdSet.has(currentActive) ? currentActive : null,
+      locateTarget: currentLocate && itemIdSet.has(currentLocate.itemId) ? currentLocate : null,
       selectedTag:
         get().selectedTag && tags.includes(get().selectedTag!) ? get().selectedTag : null,
     });
   },
 
   selectAllView() {
-    set({ selectedTag: null, activeItemId: null, editingOnOpen: false });
+    set({ selectedTag: null, activeItemId: null, editingOnOpen: false, locateTarget: null });
   },
 
   selectTagView(tag) {
-    set({ selectedTag: tag, activeItemId: null, editingOnOpen: false });
+    set({ selectedTag: tag, activeItemId: null, editingOnOpen: false, locateTarget: null });
   },
 
   openItem(itemId, options) {
@@ -89,13 +102,34 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
       return {
         activeItemId: itemId,
         editingOnOpen: startEditing,
+        locateTarget: null,
         recentIds: nextRecents,
       };
     });
   },
 
+  openItemWithLocate(itemId, snippet) {
+    const trimmed = snippet.trim();
+    set((state) => {
+      const alreadyInRecents = state.recentIds.includes(itemId);
+      const nextRecents = alreadyInRecents
+        ? state.recentIds
+        : [itemId, ...state.recentIds].slice(0, 6);
+      return {
+        activeItemId: itemId,
+        editingOnOpen: false,
+        locateTarget: trimmed ? { itemId, snippet: trimmed, nonce: Date.now() } : null,
+        recentIds: nextRecents,
+      };
+    });
+  },
+
+  clearLocateTarget() {
+    set({ locateTarget: null });
+  },
+
   closeItem() {
-    set({ activeItemId: null, editingOnOpen: false });
+    set({ activeItemId: null, editingOnOpen: false, locateTarget: null });
   },
 
   consumeEditingOnOpen() {
