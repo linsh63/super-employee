@@ -17,14 +17,16 @@ import {
   SEED_SPACE_ITEMS,
   SEED_USERS,
 } from '@/services/mock/seed';
-import type { AiMessage, AuthSession, SpaceItem, UserProfile } from '@/types/domain';
+import type { AiMessage, AuthSession, SpaceItem, SpaceTagScope, UserProfile } from '@/types/domain';
 
 let mockSpaceItems: SpaceItem[] = SEED_SPACE_ITEMS.map((item) => ({
   ...item,
   tags: [...item.tags],
+  personalTags: [...item.personalTags],
 }));
-/** 仅存放用户在侧边栏主动新建的空标签；种子标签自动从当前用户可见条目推导，避免跨项目侧信道暴露 */
-let userCreatedSpaceTags: string[] = [];
+/** 仅存放用户在侧边栏主动新建的空标签 */
+let userCreatedTeamTags: string[] = [];
+let userCreatedPersonalTags: string[] = [];
 
 function formatSizeLabel(bytes: number): string {
   if (bytes <= 0) return '0 B';
@@ -357,58 +359,94 @@ export const coreMockService: ICoreServices = {
       return mockSpaceItems
         .filter((item) => user.accessibleProjectIds.includes(item.projectId))
         .sort((a, b) => b.updatedOrder - a.updatedOrder)
-        .map((item) => ({ ...item, tags: [...item.tags] }));
+        .map((item) => ({
+          ...item,
+          tags: [...item.tags],
+          personalTags: [...item.personalTags],
+        }));
     },
     async listTags(userId: string) {
       const user = findUserOrFallback(userId);
       const visibleItems = mockSpaceItems.filter((item) =>
         user.accessibleProjectIds.includes(item.projectId),
       );
-      const tagSet = new Set<string>();
+      const teamSet = new Set<string>();
+      const personalSet = new Set<string>();
       for (const item of visibleItems) {
-        for (const tag of item.tags) {
-          tagSet.add(tag);
-        }
+        for (const tag of item.tags) teamSet.add(tag);
+        for (const tag of item.personalTags) personalSet.add(tag);
       }
-      for (const tag of userCreatedSpaceTags) {
-        tagSet.add(tag);
-      }
-      return Array.from(tagSet);
+      for (const tag of userCreatedTeamTags) teamSet.add(tag);
+      for (const tag of userCreatedPersonalTags) personalSet.add(tag);
+      return {
+        team: Array.from(teamSet),
+        personal: Array.from(personalSet),
+      };
     },
-    async createTag(tag: string) {
+    async createTag(tag: string, scope: SpaceTagScope) {
       const normalized = tag.trim().replace(/^#/, '');
-      if (normalized && !userCreatedSpaceTags.includes(normalized)) {
-        userCreatedSpaceTags = [...userCreatedSpaceTags, normalized];
+      if (!normalized) return '';
+      if (scope === 'personal') {
+        if (!userCreatedPersonalTags.includes(normalized)) {
+          userCreatedPersonalTags = [...userCreatedPersonalTags, normalized];
+        }
+      } else if (!userCreatedTeamTags.includes(normalized)) {
+        userCreatedTeamTags = [...userCreatedTeamTags, normalized];
       }
       return normalized;
     },
-    async renameTag(oldTag: string, newTag: string) {
+    async renameTag(oldTag: string, newTag: string, scope: SpaceTagScope) {
       const next = newTag.trim().replace(/^#/, '');
       if (!next || next === oldTag) return;
-      userCreatedSpaceTags = Array.from(
-        new Set(userCreatedSpaceTags.map((t) => (t === oldTag ? next : t))),
-      );
-      mockSpaceItems = mockSpaceItems.map((item) => {
-        if (!item.tags.includes(oldTag)) return item;
-        return {
-          ...item,
-          tags: Array.from(new Set(item.tags.map((t) => (t === oldTag ? next : t)))),
-        };
-      });
+      if (scope === 'personal') {
+        userCreatedPersonalTags = Array.from(
+          new Set(userCreatedPersonalTags.map((t) => (t === oldTag ? next : t))),
+        );
+        mockSpaceItems = mockSpaceItems.map((item) =>
+          item.personalTags.includes(oldTag)
+            ? {
+                ...item,
+                personalTags: Array.from(
+                  new Set(item.personalTags.map((t) => (t === oldTag ? next : t))),
+                ),
+              }
+            : item,
+        );
+      } else {
+        userCreatedTeamTags = Array.from(
+          new Set(userCreatedTeamTags.map((t) => (t === oldTag ? next : t))),
+        );
+        mockSpaceItems = mockSpaceItems.map((item) =>
+          item.tags.includes(oldTag)
+            ? {
+                ...item,
+                tags: Array.from(new Set(item.tags.map((t) => (t === oldTag ? next : t)))),
+              }
+            : item,
+        );
+      }
     },
-    async deleteTag(tag: string) {
-      userCreatedSpaceTags = userCreatedSpaceTags.filter((t) => t !== tag);
-      mockSpaceItems = mockSpaceItems.map((item) =>
-        item.tags.includes(tag)
-          ? { ...item, tags: item.tags.filter((t) => t !== tag) }
-          : item,
-      );
+    async deleteTag(tag: string, scope: SpaceTagScope) {
+      if (scope === 'personal') {
+        userCreatedPersonalTags = userCreatedPersonalTags.filter((t) => t !== tag);
+        mockSpaceItems = mockSpaceItems.map((item) =>
+          item.personalTags.includes(tag)
+            ? { ...item, personalTags: item.personalTags.filter((t) => t !== tag) }
+            : item,
+        );
+      } else {
+        userCreatedTeamTags = userCreatedTeamTags.filter((t) => t !== tag);
+        mockSpaceItems = mockSpaceItems.map((item) =>
+          item.tags.includes(tag)
+            ? { ...item, tags: item.tags.filter((t) => t !== tag) }
+            : item,
+        );
+      }
     },
-    async createDocument({ userId, title, content, tags = [] }) {
+    async createDocument({ userId, title, content, tags = [], personalTags = [] }) {
       const user = findUserOrFallback(userId);
-      const cleanTags = tags
-        .map((t) => t.trim().replace(/^#/, ''))
-        .filter(Boolean);
+      const cleanTags = tags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean);
+      const cleanPersonal = personalTags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean);
       const nextOrder =
         mockSpaceItems.reduce((max, item) => Math.max(max, item.updatedOrder), 100) + 1;
       const bytes = new TextEncoder().encode(content).length;
@@ -419,6 +457,7 @@ export const coreMockService: ICoreServices = {
         content,
         projectId: 'general',
         tags: cleanTags,
+        personalTags: cleanPersonal,
         sourceKind: 'manual',
         authorName: user.name,
         authorAvatarText: user.avatarText,
@@ -430,13 +469,12 @@ export const coreMockService: ICoreServices = {
         ingestState: 'ready',
       };
       mockSpaceItems = [created, ...mockSpaceItems];
-      return { ...created, tags: [...created.tags] };
+      return { ...created, tags: [...created.tags], personalTags: [...created.personalTags] };
     },
-    async uploadFile({ userId, fileName, content, sizeBytes, tags = [] }) {
+    async uploadFile({ userId, fileName, content, sizeBytes, tags = [], personalTags = [] }) {
       const user = findUserOrFallback(userId);
-      const cleanTags = tags
-        .map((t) => t.trim().replace(/^#/, ''))
-        .filter(Boolean);
+      const cleanTags = tags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean);
+      const cleanPersonal = personalTags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean);
       const nextOrder =
         mockSpaceItems.reduce((max, item) => Math.max(max, item.updatedOrder), 100) + 1;
       const item: SpaceItem = {
@@ -446,6 +484,7 @@ export const coreMockService: ICoreServices = {
         content,
         projectId: 'general',
         tags: cleanTags,
+        personalTags: cleanPersonal,
         sourceKind: 'upload',
         authorName: user.name,
         authorAvatarText: user.avatarText,
@@ -462,11 +501,18 @@ export const coreMockService: ICoreServices = {
         window.setTimeout(() => {
           const completed: SpaceItem = { ...item, ingestState: 'ready' };
           mockSpaceItems = mockSpaceItems.map((it) => (it.id === item.id ? completed : it));
-          resolve({ ...completed, tags: [...completed.tags] });
+          resolve({
+            ...completed,
+            tags: [...completed.tags],
+            personalTags: [...completed.personalTags],
+          });
         }, 1100);
       });
 
-      return { item: { ...item, tags: [...item.tags] }, readyPromise };
+      return {
+        item: { ...item, tags: [...item.tags], personalTags: [...item.personalTags] },
+        readyPromise,
+      };
     },
     async updateDocument({ itemId, userId, title, content }) {
       const user = findUserOrFallback(userId);
@@ -493,7 +539,7 @@ export const coreMockService: ICoreServices = {
         throw new Error('文档不存在');
       }
       const result: SpaceItem = updatedItem;
-      return { ...result, tags: [...result.tags] };
+      return { ...result, tags: [...result.tags], personalTags: [...result.personalTags] };
     },
     async renameItem(itemId: string, title: string) {
       const trimmed = title.trim();
@@ -502,12 +548,15 @@ export const coreMockService: ICoreServices = {
         item.id === itemId ? { ...item, title: trimmed } : item,
       );
     },
-    async updateItemTags(itemId: string, tags: string[]) {
+    async updateItemTags(itemId: string, { tags, personalTags }) {
       const cleanTags = Array.from(
         new Set(tags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)),
       );
+      const cleanPersonal = Array.from(
+        new Set(personalTags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)),
+      );
       mockSpaceItems = mockSpaceItems.map((item) =>
-        item.id === itemId ? { ...item, tags: cleanTags } : item,
+        item.id === itemId ? { ...item, tags: cleanTags, personalTags: cleanPersonal } : item,
       );
     },
     async deleteItem(itemId: string) {

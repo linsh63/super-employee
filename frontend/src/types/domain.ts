@@ -280,9 +280,15 @@ export interface AsyncTaskRecord {
   completedAt?: string;
 }
 
-/** 团队空间（Space）统一事实条目模型：天然混排、无审核状态流，仅保留可见性边界与自由标签 */
+/** 团队空间（Space）统一事实条目模型：天然混排、无审核状态流，仅保留可见性边界与团队/个人两类标签 */
 export type SpaceItemType = 'document' | 'meeting' | 'group_chat';
 export type SpaceSourceKind = 'manual' | 'upload' | 'external_auto';
+export type SpaceTagScope = 'team' | 'personal';
+
+export interface SpaceTagGroups {
+  team: string[];
+  personal: string[];
+}
 
 export interface SpaceItem {
   id: string;
@@ -291,8 +297,10 @@ export interface SpaceItem {
   content: string;
   /** 静默权限边界（后端按当前用户可见范围过滤，前端默认不按项目隔离展示） */
   projectId: string;
-  /** 可见成员共同维护的自由标签 */
+  /** 团队共享标签 */
   tags: string[];
+  /** 个人私有标签 */
+  personalTags: string[];
   sourceKind: SpaceSourceKind;
   /** 贡献者或自动同步来源名称，例如「沈明远」「飞书群 · 自动写入」 */
   authorName: string;

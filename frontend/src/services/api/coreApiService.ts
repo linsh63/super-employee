@@ -1,6 +1,6 @@
 import type { ICoreServices } from '@/services/contracts/core';
 import { apiRequest, clearStoredAuth, setStoredAuth } from '@/services/api/httpClient';
-import type { AiMessage, AuthSession, SpaceItem, UserProfile } from '@/types/domain';
+import type { AiMessage, AuthSession, SpaceItem, SpaceTagGroups, SpaceTagScope, UserProfile } from '@/types/domain';
 
 /**
  * FastAPI 真实后端适配骨架（VITE_DATA_MODE=api 时启用）
@@ -97,33 +97,38 @@ export const coreApiService: ICoreServices = {
       return apiRequest<SpaceItem[]>('/space/items');
     },
     async listTags() {
-      return apiRequest<string[]>('/space/tags');
+      return apiRequest<SpaceTagGroups>('/space/tags');
     },
-    async createTag(tag: string) {
+    async createTag(tag: string, scope: SpaceTagScope) {
       const res = await apiRequest<{ tag: string }>('/space/tags', {
         method: 'POST',
-        body: JSON.stringify({ tag }),
+        body: JSON.stringify({ tag, scope }),
       });
       return res.tag;
     },
-    async renameTag(oldTag: string, newTag: string) {
+    async renameTag(oldTag: string, newTag: string, scope: SpaceTagScope) {
       await apiRequest(`/space/tags/${encodeURIComponent(oldTag)}`, {
         method: 'PATCH',
-        body: JSON.stringify({ tag: newTag }),
+        body: JSON.stringify({ tag: newTag, scope }),
       });
     },
-    async deleteTag(tag: string) {
-      await apiRequest(`/space/tags/${encodeURIComponent(tag)}`, {
+    async deleteTag(tag: string, scope: SpaceTagScope) {
+      await apiRequest(`/space/tags/${encodeURIComponent(tag)}?scope=${encodeURIComponent(scope)}`, {
         method: 'DELETE',
       });
     },
-    async createDocument({ title, content, tags }) {
+    async createDocument({ title, content, tags, personalTags }) {
       return apiRequest<SpaceItem>('/space/documents', {
         method: 'POST',
-        body: JSON.stringify({ title, content, tags: tags ?? [] }),
+        body: JSON.stringify({
+          title,
+          content,
+          tags: tags ?? [],
+          personal_tags: personalTags ?? [],
+        }),
       });
     },
-    async uploadFile({ fileName, content, sizeBytes, tags }) {
+    async uploadFile({ fileName, content, sizeBytes, tags, personalTags }) {
       const res = await apiRequest<{ item: SpaceItem; task_id: string }>('/space/upload', {
         method: 'POST',
         body: JSON.stringify({
@@ -131,6 +136,7 @@ export const coreApiService: ICoreServices = {
           content,
           size_bytes: sizeBytes,
           tags: tags ?? [],
+          personal_tags: personalTags ?? [],
         }),
       });
       return {
@@ -152,10 +158,10 @@ export const coreApiService: ICoreServices = {
         body: JSON.stringify({ title }),
       });
     },
-    async updateItemTags(itemId, tags) {
+    async updateItemTags(itemId, { tags, personalTags }) {
       await apiRequest(`/space/items/${encodeURIComponent(itemId)}/tags`, {
         method: 'PATCH',
-        body: JSON.stringify({ tags }),
+        body: JSON.stringify({ tags, personal_tags: personalTags }),
       });
     },
     async deleteItem(itemId) {

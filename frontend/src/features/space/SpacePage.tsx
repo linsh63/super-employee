@@ -15,6 +15,7 @@ import {
   EditPencil,
   FileDocument,
   Filter,
+  Folder,
   Grid,
   Plus,
   Search,
@@ -29,12 +30,12 @@ import { Markdown } from '@openai/apps-sdk-ui/components/Markdown';
 import { Menu } from '@openai/apps-sdk-ui/components/Menu';
 import { Popover } from '@openai/apps-sdk-ui/components/Popover';
 import { ShimmerText } from '@openai/apps-sdk-ui/components/ShimmerText';
-import { TagInput, type Tag as SdkTag } from '@openai/apps-sdk-ui/components/TagInput';
+import { TagInput } from '@openai/apps-sdk-ui/components/TagInput';
 import { WysiwygDocEditor } from '@/features/space/WysiwygDocEditor';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
 import { useSpaceStore } from '@/stores/useSpaceStore';
-import type { SpaceItem, SpaceItemType } from '@/types/domain';
+import type { SpaceItem, SpaceItemType, SpaceTagScope } from '@/types/domain';
 
 type TypeFilter = 'all' | SpaceItemType;
 type SourceFilter = 'all' | 'team' | 'external_auto';
@@ -202,16 +203,20 @@ export function SpacePage() {
   const currentUser = useAuthStore((s) => s.currentUser);
   const {
     items,
-    tags,
-    recentIds,
+    projects,
+    personalTags,
     loadedForUserId,
+    selectedProject,
     selectedTag,
     activeItemId,
     editingOnOpen,
     locateTarget,
     loadSpace,
     selectAllView,
-    selectTagView,
+    toggleProjectFilter,
+    toggleTagFilter,
+    clearProjectFilter,
+    clearTagFilter,
     openItem,
     openItemWithLocate,
     clearLocateTarget,
@@ -247,35 +252,53 @@ export function SpacePage() {
   const [sourcePopoverOpen, setSourcePopoverOpen] = useState(false);
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
 
-  // 侧边栏标签新建 / 重命名 / 删除
-  const [addingTag, setAddingTag] = useState(false);
+  // 侧边栏标签新建 / 重命名 / 删除（区分 team 与 personal）
+  const [addingTagScope, setAddingTagScope] = useState<SpaceTagScope | null>(null);
   const [newTagDraft, setNewTagDraft] = useState('');
-  const [openTagMenuName, setOpenTagMenuName] = useState<string | null>(null);
-  const [renamingTagName, setRenamingTagName] = useState<string | null>(null);
+  const [openTagMenuKey, setOpenTagMenuKey] = useState<string | null>(null);
+  const [renamingTagTarget, setRenamingTagTarget] = useState<{
+    scope: SpaceTagScope;
+    name: string;
+  } | null>(null);
   const [renameTagDraft, setRenameTagDraft] = useState('');
-  const [deletingTagName, setDeletingTagName] = useState<string | null>(null);
+  const [deletingTagTarget, setDeletingTagTarget] = useState<{
+    scope: SpaceTagScope;
+    name: string;
+  } | null>(null);
 
   // 行菜单、弹窗（重命名 / 管理标签草稿 / 删除确认）
   const [openRowMenuId, setOpenRowMenuId] = useState<string | null>(null);
   const [renamingTarget, setRenamingTarget] = useState<{ id: string; title: string } | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [taggingItemId, setTaggingItemId] = useState<string | null>(null);
-  const [tagModalDraft, setTagModalDraft] = useState<string[]>([]);
+  const [tagModalDraft, setTagModalDraft] = useState<{ team: string[]; personal: string[] }>({
+    team: [],
+    personal: [],
+  });
   const [deletingItem, setDeletingItem] = useState<{ id: string; title: string } | null>(null);
 
   // 详情页标题实时编辑、自动保存状态 & 内联标签草稿编辑态
   const [docTitleDraft, setDocTitleDraft] = useState('');
   const [isSavingDoc, setIsSavingDoc] = useState(false);
   const [detailTagEditorOpen, setDetailTagEditorOpen] = useState(false);
-  const [detailTagDraft, setDetailTagDraft] = useState<string[]>([]);
+  const [detailTagDraft, setDetailTagDraft] = useState<{ team: string[]; personal: string[] }>({
+    team: [],
+    personal: [],
+  });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const newTagInputRef = useRef<HTMLInputElement>(null);
   const renameTagInputRef = useRef<HTMLInputElement>(null);
   const renameModalInputRef = useRef<HTMLInputElement>(null);
   const readonlyContentRef = useRef<HTMLDivElement>(null);
-  const tagModalDraftRef = useRef<string[]>([]);
-  const detailTagDraftRef = useRef<string[]>([]);
+  const tagModalDraftRef = useRef<{ team: string[]; personal: string[] }>({
+    team: [],
+    personal: [],
+  });
+  const detailTagDraftRef = useRef<{ team: string[]; personal: string[] }>({
+    team: [],
+    personal: [],
+  });
 
   useEffect(() => {
     if (currentUser && loadedForUserId !== currentUser.id) {
@@ -333,18 +356,19 @@ export function SpacePage() {
     closeMobileDrawer();
   };
 
-  const handleSelectTagView = (tag: string) => {
+  const handleToggleSidebarFilter = (scope: SpaceTagScope, name: string) => {
     clearLocateTarget();
-    selectTagView(tag);
+    if (scope === 'personal') {
+      toggleTagFilter(name);
+    } else {
+      toggleProjectFilter(name);
+    }
     closeMobileDrawer();
   };
 
-  const handleOpenItemManually = (
-    itemId: string,
-    options?: { startEditing?: boolean; preserveRecentsOrder?: boolean },
-  ) => {
+  const handleOpenItemManually = (itemId: string) => {
     clearLocateTarget();
-    openItem(itemId, options);
+    openItem(itemId);
   };
 
   const handleCloseItem = () => {
@@ -373,21 +397,21 @@ export function SpacePage() {
 
   // Esc 关闭模态框
   useEffect(() => {
-    if (!deletingItem && !deletingTagName && !renamingTarget && !taggingItemId) return;
+    if (!deletingItem && !deletingTagTarget && !renamingTarget && !taggingItemId) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setDeletingItem(null);
-        setDeletingTagName(null);
+        setDeletingTagTarget(null);
         setRenamingTarget(null);
         setTaggingItemId(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [deletingItem, deletingTagName, renamingTarget, taggingItemId]);
+  }, [deletingItem, deletingTagTarget, renamingTarget, taggingItemId]);
 
-  // 统计每个标签的条目数
-  const tagCounts = useMemo(() => {
+  // 分别统计 Project 与 Tag 的条目数
+  const projectCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const item of items) {
       for (const t of item.tags) {
@@ -397,15 +421,21 @@ export function SpacePage() {
     return counts;
   }, [items]);
 
-  const recentItems = useMemo(() => {
-    const map = new Map(items.map((it) => [it.id, it]));
-    return recentIds.map((id) => map.get(id)).filter((it): it is SpaceItem => Boolean(it));
-  }, [items, recentIds]);
+  const personalTagCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const item of items) {
+      for (const t of item.personalTags) {
+        counts[t] = (counts[t] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [items]);
 
   const filteredItems = useMemo(() => {
     const kw = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
-      if (selectedTag && !item.tags.includes(selectedTag)) return false;
+      if (selectedProject && !item.tags.includes(selectedProject)) return false;
+      if (selectedTag && !item.personalTags.includes(selectedTag)) return false;
       if (typeFilter !== 'all' && item.type !== typeFilter) return false;
       if (sourceFilter === 'external_auto' && item.sourceKind !== 'external_auto') return false;
       if (sourceFilter === 'team' && item.sourceKind === 'external_auto') return false;
@@ -414,10 +444,11 @@ export function SpacePage() {
         item.title.toLowerCase().includes(kw) ||
         item.content.toLowerCase().includes(kw) ||
         item.authorName.toLowerCase().includes(kw) ||
-        item.tags.some((t) => t.toLowerCase().includes(kw))
+        item.tags.some((t) => t.toLowerCase().includes(kw)) ||
+        item.personalTags.some((t) => t.toLowerCase().includes(kw))
       );
     });
-  }, [items, selectedTag, typeFilter, sourceFilter, searchQuery]);
+  }, [items, selectedProject, selectedTag, typeFilter, sourceFilter, searchQuery]);
 
   const taggingItem = useMemo(
     () => items.find((it) => it.id === taggingItemId) ?? null,
@@ -453,7 +484,7 @@ export function SpacePage() {
 
   const handleCreateDoc = () => {
     if (!currentUser) return;
-    void createDocument(currentUser.id, selectedTag);
+    void createDocument(currentUser.id, { project: selectedProject, tag: selectedTag });
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -461,7 +492,7 @@ export function SpacePage() {
     if (!fileList || fileList.length === 0 || !currentUser) return;
     const files = Array.from(fileList);
     e.target.value = '';
-    void uploadFiles(currentUser.id, files, selectedTag);
+    void uploadFiles(currentUser.id, files, { project: selectedProject, tag: selectedTag });
   };
 
   const handleAutoSaveMarkdown = (itemId: string, markdown: string) => {
@@ -490,20 +521,25 @@ export function SpacePage() {
   };
 
   const handleCommitNewTag = async () => {
+    const scope = addingTagScope;
     const next = newTagDraft.trim().replace(/^#/, '');
-    setAddingTag(false);
+    setAddingTagScope(null);
     setNewTagDraft('');
-    if (!next) return;
-    const created = await createTag(next);
+    if (!scope || !next) return;
+    const created = await createTag(next, scope);
     if (created) {
-      selectTagView(created);
+      if (scope === 'personal') {
+        toggleTagFilter(created);
+      } else {
+        toggleProjectFilter(created);
+      }
       closeMobileDrawer();
     }
   };
 
-  const beginRenameSidebarTag = (tag: string) => {
-    setRenamingTagName(tag);
-    setRenameTagDraft(tag);
+  const beginRenameSidebarTag = (scope: SpaceTagScope, name: string) => {
+    setRenamingTagTarget({ scope, name });
+    setRenameTagDraft(name);
     window.setTimeout(() => {
       renameTagInputRef.current?.focus();
       renameTagInputRef.current?.select();
@@ -511,74 +547,84 @@ export function SpacePage() {
   };
 
   const commitRenameSidebarTag = () => {
-    if (!renamingTagName) return;
-    const oldTag = renamingTagName;
+    if (!renamingTagTarget) return;
+    const { scope, name: oldTag } = renamingTagTarget;
     const next = renameTagDraft.trim().replace(/^#/, '');
-    setRenamingTagName(null);
+    setRenamingTagTarget(null);
     if (next && next !== oldTag) {
-      void renameTag(oldTag, next);
+      void renameTag(oldTag, next, scope);
     }
   };
 
+  const normalizeTagArray = (arr: string[]) =>
+    Array.from(new Set(arr.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)));
+
   const openTagModal = (item: SpaceItem) => {
-    const initial = [...item.tags];
+    const initial = { team: [...item.tags], personal: [...item.personalTags] };
     tagModalDraftRef.current = initial;
     setTagModalDraft(initial);
     setTaggingItemId(item.id);
   };
 
-  const updateTagModalDraft = (next: string[]) => {
-    const clean = Array.from(
-      new Set(next.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)),
-    );
-    tagModalDraftRef.current = clean;
-    setTagModalDraft(clean);
+  const updateTagModalScopeDraft = (scope: SpaceTagScope, nextList: string[]) => {
+    const clean = normalizeTagArray(nextList);
+    const next =
+      scope === 'team'
+        ? { ...tagModalDraftRef.current, team: clean }
+        : { ...tagModalDraftRef.current, personal: clean };
+    tagModalDraftRef.current = next;
+    setTagModalDraft(next);
   };
 
-  const handleModalSdkTagChange = (nextSdkTags: SdkTag[]) => {
-    updateTagModalDraft(nextSdkTags.map((t) => t.value));
-  };
-
-  const toggleQuickTagInModal = (tagName: string) => {
-    const cur = tagModalDraftRef.current;
-    const next = cur.includes(tagName) ? cur.filter((t) => t !== tagName) : [...cur, tagName];
-    updateTagModalDraft(next);
+  const toggleQuickTagInModal = (scope: SpaceTagScope, tagName: string) => {
+    const cur = scope === 'team' ? tagModalDraftRef.current.team : tagModalDraftRef.current.personal;
+    const nextList = cur.includes(tagName) ? cur.filter((t) => t !== tagName) : [...cur, tagName];
+    updateTagModalScopeDraft(scope, nextList);
   };
 
   const commitTagModal = () => {
     if (!taggingItemId) return;
     const targetId = taggingItemId;
-    const finalTags = [...tagModalDraftRef.current];
+    const finalDraft = {
+      tags: [...tagModalDraftRef.current.team],
+      personalTags: [...tagModalDraftRef.current.personal],
+    };
     setTaggingItemId(null);
-    void updateItemTags(targetId, finalTags);
+    void updateItemTags(targetId, finalDraft);
   };
 
   const openDetailTagEditor = (item: SpaceItem) => {
-    const initial = [...item.tags];
+    const initial = { team: [...item.tags], personal: [...item.personalTags] };
     detailTagDraftRef.current = initial;
     setDetailTagDraft(initial);
     setDetailTagEditorOpen(true);
   };
 
-  const updateDetailTagDraft = (next: string[]) => {
-    const clean = Array.from(
-      new Set(next.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)),
-    );
-    detailTagDraftRef.current = clean;
-    setDetailTagDraft(clean);
+  const updateDetailTagScopeDraft = (scope: SpaceTagScope, nextList: string[]) => {
+    const clean = normalizeTagArray(nextList);
+    const next =
+      scope === 'team'
+        ? { ...detailTagDraftRef.current, team: clean }
+        : { ...detailTagDraftRef.current, personal: clean };
+    detailTagDraftRef.current = next;
+    setDetailTagDraft(next);
   };
 
-  const toggleQuickTagInDetail = (tagName: string) => {
-    const cur = detailTagDraftRef.current;
-    const next = cur.includes(tagName) ? cur.filter((t) => t !== tagName) : [...cur, tagName];
-    updateDetailTagDraft(next);
+  const toggleQuickTagInDetail = (scope: SpaceTagScope, tagName: string) => {
+    const cur =
+      scope === 'team' ? detailTagDraftRef.current.team : detailTagDraftRef.current.personal;
+    const nextList = cur.includes(tagName) ? cur.filter((t) => t !== tagName) : [...cur, tagName];
+    updateDetailTagScopeDraft(scope, nextList);
   };
 
   const commitDetailTagEditor = () => {
     if (!activeItem) return;
-    const finalTags = [...detailTagDraftRef.current];
+    const finalDraft = {
+      tags: [...detailTagDraftRef.current.team],
+      personalTags: [...detailTagDraftRef.current.personal],
+    };
     setDetailTagEditorOpen(false);
-    void updateItemTags(activeItem.id, finalTags);
+    void updateItemTags(activeItem.id, finalDraft);
   };
 
   const openRenameModal = (item: { id: string; title: string }) => {
@@ -600,6 +646,190 @@ export function SpacePage() {
       }
     }
     setRenamingTarget(null);
+  };
+
+  const renderSidebarTagSection = (
+    scope: SpaceTagScope,
+    sectionTitle: string,
+    tagList: string[],
+    counts: Record<string, number>,
+  ) => {
+    const isPersonal = scope === 'personal';
+    const IconComp = isPersonal ? TagIcon : Folder;
+    const isAddingHere = addingTagScope === scope;
+
+    return (
+      <>
+        <div className="mt-5 mb-1.5 flex items-center justify-between px-4">
+          <span className="text-[12px] font-medium text-tertiary">{sectionTitle}</span>
+          <button
+            type="button"
+            aria-label={isPersonal ? '新建 Tag' : '新建 Project'}
+            title={isPersonal ? '新建 Tag' : '新建 Project'}
+            onClick={() => {
+              setAddingTagScope(scope);
+              setNewTagDraft('');
+              window.setTimeout(() => newTagInputRef.current?.focus(), 20);
+            }}
+            className="flex size-5 items-center justify-center rounded text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+          >
+            <Plus className="size-[13px]" />
+          </button>
+        </div>
+
+        <div className="space-y-0.5 px-2">
+          {isAddingHere && (
+            <div
+              style={{ backgroundColor: 'var(--se-row-active)' }}
+              className="flex h-9 items-center gap-2 rounded-[10px] px-2.5"
+            >
+              <IconComp className="size-[14px] shrink-0 text-tertiary" />
+              <input
+                ref={newTagInputRef}
+                value={newTagDraft}
+                onChange={(e) => setNewTagDraft(e.target.value)}
+                onBlur={() => void handleCommitNewTag()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void handleCommitNewTag();
+                  } else if (e.key === 'Escape') {
+                    setAddingTagScope(null);
+                    setNewTagDraft('');
+                  }
+                }}
+                placeholder={isPersonal ? '输入标签名回车' : '输入项目名回车'}
+                className="min-w-0 flex-1 bg-transparent text-[13.5px] text-primary outline-none placeholder:text-tertiary"
+              />
+            </div>
+          )}
+
+          {tagList.length === 0 && !isAddingHere ? (
+            <div className="px-2.5 py-1.5 text-[12px] text-tertiary">
+              {isPersonal ? '点击 + 新建 Tag' : '暂无 Project'}
+            </div>
+          ) : (
+            tagList.map((tag) => {
+              const menuKey = `${scope}:${tag}`;
+              const isSelected =
+                !activeItemId &&
+                (isPersonal ? selectedTag === tag : selectedProject === tag);
+              const isMenuOpen = openTagMenuKey === menuKey;
+              const isRenaming =
+                renamingTagTarget?.scope === scope && renamingTagTarget?.name === tag;
+
+              if (isRenaming) {
+                return (
+                  <div
+                    key={menuKey}
+                    style={{ backgroundColor: 'var(--se-row-active)' }}
+                    className="flex h-9 items-center gap-2 rounded-[10px] px-2.5"
+                  >
+                    <IconComp className="size-[14px] shrink-0 text-tertiary" />
+                    <input
+                      ref={renameTagInputRef}
+                      value={renameTagDraft}
+                      onChange={(e) => setRenameTagDraft(e.target.value)}
+                      onBlur={commitRenameSidebarTag}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                          e.preventDefault();
+                          commitRenameSidebarTag();
+                        } else if (e.key === 'Escape') {
+                          setRenamingTagTarget(null);
+                        }
+                      }}
+                      className="min-w-0 flex-1 bg-transparent text-[13.5px] text-primary outline-none"
+                    />
+                  </div>
+                );
+              }
+
+              return (
+                <div
+                  key={menuKey}
+                  style={{
+                    backgroundColor: isSelected || isMenuOpen ? 'var(--se-row-active)' : undefined,
+                    color: isSelected ? 'var(--se-sidebar-title)' : 'var(--se-sidebar-item)',
+                  }}
+                  className="group relative flex h-9 w-full items-center rounded-[10px] transition-colors hover:bg-[var(--se-row-hover)]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleToggleSidebarFilter(scope, tag)}
+                    title={isSelected ? '再次点击取消筛选' : '点击筛选（可与另一组同时选中）'}
+                    className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-2.5 pr-1 text-left text-[13.5px] cursor-pointer"
+                  >
+                    <IconComp
+                      className={`size-[14px] shrink-0 ${
+                        isSelected ? 'text-primary' : 'text-tertiary'
+                      }`}
+                    />
+                    <span className="truncate">{tag}</span>
+                  </button>
+
+                  <div className="relative mr-1.5 flex size-7 shrink-0 items-center justify-center">
+                    <span
+                      className={`text-[12px] text-tertiary transition-opacity ${
+                        isMenuOpen ? 'opacity-0' : 'opacity-100 group-hover:opacity-0'
+                      }`}
+                    >
+                      {counts[tag] ?? 0}
+                    </span>
+
+                    <div
+                      className={`absolute inset-0 flex items-center justify-center transition-opacity ${
+                        isMenuOpen
+                          ? 'opacity-100'
+                          : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100'
+                      }`}
+                    >
+                      <Menu
+                        onOpen={() => setOpenTagMenuKey(menuKey)}
+                        onClose={() =>
+                          setOpenTagMenuKey((prev) => (prev === menuKey ? null : prev))
+                        }
+                      >
+                        <Menu.Trigger>
+                          <button
+                            type="button"
+                            aria-label={`标签 ${tag} 更多操作`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex size-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer outline-none"
+                          >
+                            <DotsHorizontal className="size-[15px]" />
+                          </button>
+                        </Menu.Trigger>
+                        <Menu.Content
+                          side="right"
+                          align="start"
+                          sideOffset={6}
+                          width={124}
+                          minWidth={124}
+                        >
+                          <Menu.Item onSelect={() => beginRenameSidebarTag(scope, tag)}>
+                            <div className="flex items-center gap-2 text-[13px]">
+                              <EditPencil className="size-4 text-secondary" />
+                              <span>Rename</span>
+                            </div>
+                          </Menu.Item>
+                          <Menu.Item onSelect={() => setDeletingTagTarget({ scope, name: tag })}>
+                            <div className="flex items-center gap-2 text-[13px] text-danger">
+                              <Trash className="size-4 text-danger" />
+                              <span>Delete</span>
+                            </div>
+                          </Menu.Item>
+                        </Menu.Content>
+                      </Menu>
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </>
+    );
   };
 
   const sidebarContent = (
@@ -678,8 +908,14 @@ export function SpacePage() {
           type="button"
           onClick={handleSelectAllView}
           style={{
-            backgroundColor: !selectedTag && !activeItemId ? 'var(--se-row-active)' : undefined,
-            color: !selectedTag && !activeItemId ? 'var(--se-sidebar-title)' : 'var(--se-sidebar-item)',
+            backgroundColor:
+              !selectedProject && !selectedTag && !activeItemId
+                ? 'var(--se-row-active)'
+                : undefined,
+            color:
+              !selectedProject && !selectedTag && !activeItemId
+                ? 'var(--se-sidebar-title)'
+                : 'var(--se-sidebar-item)',
           }}
           className="flex h-9 w-full items-center justify-between rounded-[10px] px-2.5 text-[14px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
         >
@@ -691,191 +927,10 @@ export function SpacePage() {
         </button>
       </div>
 
-      {/* 滚动区域：Tags 与 Recents */}
+      {/* 滚动区域：Project 与 Tag */}
       <div className="flex-1 overflow-y-auto pb-4">
-        {/* Tags（团队自由标签分组） */}
-        <div className="mt-5 mb-1.5 flex items-center justify-between px-4">
-          <span className="text-[12px] font-medium text-tertiary">Tags</span>
-          <button
-            type="button"
-            aria-label="新建团队标签"
-            title="新建标签"
-            onClick={() => {
-              setAddingTag(true);
-              window.setTimeout(() => newTagInputRef.current?.focus(), 20);
-            }}
-            className="flex size-5 items-center justify-center rounded text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
-          >
-            <Plus className="size-[13px]" />
-          </button>
-        </div>
-
-        <div className="space-y-0.5 px-2">
-          {addingTag && (
-            <div
-              style={{ backgroundColor: 'var(--se-row-active)' }}
-              className="flex h-9 items-center gap-2 rounded-[10px] px-2.5"
-            >
-              <TagIcon className="size-[14px] shrink-0 text-tertiary" />
-              <input
-                ref={newTagInputRef}
-                value={newTagDraft}
-                onChange={(e) => setNewTagDraft(e.target.value)}
-                onBlur={() => void handleCommitNewTag()}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    void handleCommitNewTag();
-                  } else if (e.key === 'Escape') {
-                    setAddingTag(false);
-                    setNewTagDraft('');
-                  }
-                }}
-                placeholder="输入标签名回车"
-                className="min-w-0 flex-1 bg-transparent text-[13.5px] text-primary outline-none placeholder:text-tertiary"
-              />
-            </div>
-          )}
-
-          {tags.map((tag) => {
-            const isSelected = selectedTag === tag && !activeItemId;
-            const isMenuOpen = openTagMenuName === tag;
-            const isRenaming = renamingTagName === tag;
-
-            if (isRenaming) {
-              return (
-                <div
-                  key={tag}
-                  style={{ backgroundColor: 'var(--se-row-active)' }}
-                  className="flex h-9 items-center gap-2 rounded-[10px] px-2.5"
-                >
-                  <TagIcon className="size-[14px] shrink-0 text-tertiary" />
-                  <input
-                    ref={renameTagInputRef}
-                    value={renameTagDraft}
-                    onChange={(e) => setRenameTagDraft(e.target.value)}
-                    onBlur={commitRenameSidebarTag}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                        e.preventDefault();
-                        commitRenameSidebarTag();
-                      } else if (e.key === 'Escape') {
-                        setRenamingTagName(null);
-                      }
-                    }}
-                    className="min-w-0 flex-1 bg-transparent text-[13.5px] text-primary outline-none"
-                  />
-                </div>
-              );
-            }
-
-            return (
-              <div
-                key={tag}
-                style={{
-                  backgroundColor: isSelected || isMenuOpen ? 'var(--se-row-active)' : undefined,
-                  color: isSelected ? 'var(--se-sidebar-title)' : 'var(--se-sidebar-item)',
-                }}
-                className="group relative flex h-9 w-full items-center rounded-[10px] transition-colors hover:bg-[var(--se-row-hover)]"
-              >
-                <button
-                  type="button"
-                  onClick={() => handleSelectTagView(tag)}
-                  className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-2.5 pr-1 text-left text-[13.5px] cursor-pointer"
-                >
-                  <TagIcon className="size-[14px] shrink-0 text-tertiary" />
-                  <span className="truncate">{tag}</span>
-                </button>
-
-                <div className="relative mr-1.5 flex size-7 shrink-0 items-center justify-center">
-                  <span
-                    className={`text-[12px] text-tertiary transition-opacity ${
-                      isMenuOpen ? 'opacity-0' : 'opacity-100 group-hover:opacity-0'
-                    }`}
-                  >
-                    {tagCounts[tag] ?? 0}
-                  </span>
-
-                  <div
-                    className={`absolute inset-0 flex items-center justify-center transition-opacity ${
-                      isMenuOpen
-                        ? 'opacity-100'
-                        : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100'
-                    }`}
-                  >
-                    <Menu
-                      onOpen={() => setOpenTagMenuName(tag)}
-                      onClose={() =>
-                        setOpenTagMenuName((prev) => (prev === tag ? null : prev))
-                      }
-                    >
-                      <Menu.Trigger>
-                        <button
-                          type="button"
-                          aria-label={`标签 ${tag} 更多操作`}
-                          onClick={(e) => e.stopPropagation()}
-                          className="flex size-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer outline-none"
-                        >
-                          <DotsHorizontal className="size-[15px]" />
-                        </button>
-                      </Menu.Trigger>
-                      <Menu.Content
-                        side="right"
-                        align="start"
-                        sideOffset={6}
-                        width={124}
-                        minWidth={124}
-                      >
-                        <Menu.Item onSelect={() => beginRenameSidebarTag(tag)}>
-                          <div className="flex items-center gap-2 text-[13px]">
-                            <EditPencil className="size-4 text-secondary" />
-                            <span>Rename</span>
-                          </div>
-                        </Menu.Item>
-                        <Menu.Item onSelect={() => setDeletingTagName(tag)}>
-                          <div className="flex items-center gap-2 text-[13px] text-danger">
-                            <Trash className="size-4 text-danger" />
-                            <span>Delete</span>
-                          </div>
-                        </Menu.Item>
-                      </Menu.Content>
-                    </Menu>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Recents */}
-        <div className="mt-5 mb-1.5 px-4 text-[12px] font-medium text-tertiary">Recents</div>
-        <div className="space-y-0.5 px-2">
-          {recentItems.length === 0 ? (
-            <div className="px-2.5 py-2 text-[12.5px] text-tertiary">暂无最近访问</div>
-          ) : (
-            recentItems.map((item) => {
-              const isOpen = activeItemId === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    handleOpenItemManually(item.id, { preserveRecentsOrder: true });
-                    closeMobileDrawer();
-                  }}
-                  style={{
-                    backgroundColor: isOpen ? 'var(--se-row-active)' : undefined,
-                    color: isOpen ? 'var(--se-sidebar-title)' : 'var(--se-sidebar-item)',
-                  }}
-                  className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13.5px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
-                >
-                  <ItemTypeIcon type={item.type} className="size-[14px] shrink-0 text-tertiary" />
-                  <span className="truncate">{item.title}</span>
-                </button>
-              );
-            })
-          )}
-        </div>
+        {renderSidebarTagSection('team', 'Project', projects, projectCounts)}
+        {renderSidebarTagSection('personal', 'Tag', personalTags, personalTagCounts)}
       </div>
     </div>
   );
@@ -1069,18 +1124,33 @@ export function SpacePage() {
                     <span>{activeItem.sizeLabel}</span>
                   </div>
 
-                  {/* 共享标签区（可见成员皆可编辑标签，点击 Done 保存） */}
+                  {/* Project + Tag 展示与编辑区（点击 Done 保存） */}
                   <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                    {activeItem.tags.map((tag) => (
+                    {activeItem.tags.map((proj) => (
                       <span
-                        key={tag}
+                        key={`proj-${proj}`}
                         style={{
                           backgroundColor: 'var(--se-row-active)',
                           color: 'var(--se-sidebar-item)',
                         }}
-                        className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[12px]"
+                        className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px]"
                       >
-                        {tag}
+                        <Folder className="size-[11px] text-tertiary" />
+                        <span>{proj}</span>
+                      </span>
+                    ))}
+
+                    {activeItem.personalTags.map((tag) => (
+                      <span
+                        key={`tag-${tag}`}
+                        style={{
+                          borderColor: 'var(--se-divider)',
+                          color: 'var(--color-text-secondary)',
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[12px]"
+                      >
+                        <TagIcon className="size-[10px] text-tertiary" />
+                        <span>{tag}</span>
                       </span>
                     ))}
 
@@ -1092,48 +1162,107 @@ export function SpacePage() {
                         className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[12px] text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
                       >
                         <Plus className="size-[11px]" />
-                        <span>{activeItem.tags.length > 0 ? '编辑标签' : '添加标签'}</span>
+                        <span>
+                          {activeItem.tags.length + activeItem.personalTags.length > 0
+                            ? '编辑项目 / 标签'
+                            : '添加项目 / 标签'}
+                        </span>
                       </button>
                     )}
                   </div>
 
                   {detailTagEditorOpen && (
-                    <div className="mt-3 space-y-2.5">
-                      <TagInput
-                        size="md"
-                        value={detailTagDraft.map((t) => ({ value: t, valid: true }))}
-                        onChange={(nextTags) =>
-                          updateDetailTagDraft(nextTags.map((t) => t.value))
-                        }
-                        placeholder="输入新标签后按回车或逗号添加…"
-                        delimiters={[',', '，', ' ']}
-                      />
-                      {tags.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
-                          <span className="text-tertiary">团队常用：</span>
-                          {tags.map((t) => {
-                            const active = detailTagDraft.includes(t);
-                            return (
-                              <button
-                                key={t}
-                                type="button"
-                                onClick={() => toggleQuickTagInDetail(t)}
-                                style={{
-                                  backgroundColor: active ? 'var(--se-row-active)' : 'transparent',
-                                  borderColor: 'var(--se-divider)',
-                                  color: active
-                                    ? 'var(--se-sidebar-title)'
-                                    : 'var(--color-text-secondary)',
-                                }}
-                                className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
-                              >
-                                {active && <Check className="size-[11px]" />}
-                                <span>{t}</span>
-                              </button>
-                            );
-                          })}
+                    <div className="mt-3 space-y-3.5">
+                      {/* Project */}
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-1.5 text-[12px] font-medium text-secondary">
+                          <Folder className="size-[13px] text-tertiary" />
+                          <span>Project</span>
                         </div>
-                      )}
+                        <TagInput
+                          size="md"
+                          value={detailTagDraft.team.map((t) => ({ value: t, valid: true }))}
+                          onChange={(nextTags) =>
+                            updateDetailTagScopeDraft(
+                              'team',
+                              nextTags.map((t) => t.value),
+                            )
+                          }
+                          placeholder="输入 Project 后按回车或逗号…"
+                          delimiters={[',', '，', ' ']}
+                        />
+                        {projects.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+                            {projects.map((t) => {
+                              const active = detailTagDraft.team.includes(t);
+                              return (
+                                <button
+                                  key={t}
+                                  type="button"
+                                  onClick={() => toggleQuickTagInDetail('team', t)}
+                                  style={{
+                                    backgroundColor: active ? 'var(--se-row-active)' : 'transparent',
+                                    borderColor: 'var(--se-divider)',
+                                    color: active
+                                      ? 'var(--se-sidebar-title)'
+                                      : 'var(--color-text-secondary)',
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                                >
+                                  {active && <Check className="size-[11px]" />}
+                                  <span>{t}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Tag */}
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-1.5 text-[12px] font-medium text-secondary">
+                          <TagIcon className="size-[13px] text-tertiary" />
+                          <span>Tag</span>
+                        </div>
+                        <TagInput
+                          size="md"
+                          value={detailTagDraft.personal.map((t) => ({ value: t, valid: true }))}
+                          onChange={(nextTags) =>
+                            updateDetailTagScopeDraft(
+                              'personal',
+                              nextTags.map((t) => t.value),
+                            )
+                          }
+                          placeholder="输入 Tag 后按回车或逗号…"
+                          delimiters={[',', '，', ' ']}
+                        />
+                        {personalTags.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+                            {personalTags.map((t) => {
+                              const active = detailTagDraft.personal.includes(t);
+                              return (
+                                <button
+                                  key={t}
+                                  type="button"
+                                  onClick={() => toggleQuickTagInDetail('personal', t)}
+                                  style={{
+                                    backgroundColor: active ? 'var(--se-row-active)' : 'transparent',
+                                    borderColor: 'var(--se-divider)',
+                                    color: active
+                                      ? 'var(--se-sidebar-title)'
+                                      : 'var(--color-text-secondary)',
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                                >
+                                  {active && <Check className="size-[11px]" />}
+                                  <span>{t}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
                       <div className="flex items-center justify-end gap-2">
                         <Button
                           variant="soft"
@@ -1187,10 +1316,59 @@ export function SpacePage() {
             <div className="mx-auto w-full max-w-[1040px] px-6 pt-8 pb-12 sm:px-10">
               {/* 顶栏：视图标题 + Search + Create ⌄ */}
               <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex min-w-0 items-center gap-2">
-                  <h1 className="truncate text-[24px] font-semibold tracking-tight text-primary">
-                    {selectedTag ?? 'All'}
-                  </h1>
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  {!selectedProject && !selectedTag ? (
+                    <h1 className="truncate text-[24px] font-semibold tracking-tight text-primary">
+                      All
+                    </h1>
+                  ) : (
+                    <>
+                      {selectedProject && (
+                        <span
+                          style={{
+                            backgroundColor: 'var(--se-row-active)',
+                            color: 'var(--se-sidebar-title)',
+                          }}
+                          className="inline-flex h-9 items-center gap-2 rounded-full pl-3.5 pr-2.5 text-[15px] font-semibold"
+                        >
+                          <Folder className="size-[15px] text-secondary" />
+                          <span>{selectedProject}</span>
+                          <button
+                            type="button"
+                            aria-label={`取消筛选项目 ${selectedProject}`}
+                            title="取消 Project 筛选"
+                            onClick={clearProjectFilter}
+                            className="flex size-5 items-center justify-center rounded-full text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                          >
+                            <CloseBold className="size-[11px]" />
+                          </button>
+                        </span>
+                      )}
+
+                      {selectedTag && (
+                        <span
+                          style={{
+                            borderColor: 'var(--se-divider)',
+                            backgroundColor: 'var(--se-card-bg)',
+                            color: 'var(--se-sidebar-title)',
+                          }}
+                          className="inline-flex h-9 items-center gap-2 rounded-full border pl-3.5 pr-2.5 text-[15px] font-semibold"
+                        >
+                          <TagIcon className="size-[14px] text-secondary" />
+                          <span>{selectedTag}</span>
+                          <button
+                            type="button"
+                            aria-label={`取消筛选标签 ${selectedTag}`}
+                            title="取消 Tag 筛选"
+                            onClick={clearTagFilter}
+                            className="flex size-5 items-center justify-center rounded-full text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                          >
+                            <CloseBold className="size-[11px]" />
+                          </button>
+                        </span>
+                      )}
+                    </>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2.5">
@@ -1427,18 +1605,31 @@ export function SpacePage() {
 
                               {item.tags.slice(0, 3).map((tag) => (
                                 <span
-                                  key={tag}
+                                  key={`proj-${tag}`}
                                   style={{ backgroundColor: 'var(--se-row-active)' }}
-                                  className="rounded px-1.5 py-0.2 text-[11px] text-secondary"
+                                  className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[11px] text-secondary"
                                 >
-                                  {tag}
+                                  <Folder className="size-[9.5px] text-tertiary" />
+                                  <span>{tag}</span>
                                 </span>
                               ))}
-                              {item.tags.length > 3 && (
-                                <span className="text-[11px] text-tertiary">
-                                  +{item.tags.length - 3}
+                              {item.personalTags.slice(0, 2).map((tag) => (
+                                <span
+                                  key={`tag-${tag}`}
+                                  style={{ borderColor: 'var(--se-divider)' }}
+                                  className="inline-flex items-center gap-0.5 rounded border px-1.5 py-0.2 text-[11px] text-secondary"
+                                >
+                                  <TagIcon className="size-[9px] text-tertiary" />
+                                  <span>{tag}</span>
                                 </span>
-                              )}
+                              ))}
+                              {item.tags.length > 3 || item.personalTags.length > 2 ? (
+                                <span className="text-[11px] text-tertiary">
+                                  +
+                                  {Math.max(0, item.tags.length - 3) +
+                                    Math.max(0, item.personalTags.length - 2)}
+                                </span>
+                              ) : null}
                             </div>
                           </div>
                         </button>
@@ -1556,15 +1747,26 @@ export function SpacePage() {
                           )}
                         </p>
 
-                        {item.tags.length > 0 && (
+                        {(item.tags.length > 0 || item.personalTags.length > 0) && (
                           <div className="mt-3 flex flex-wrap gap-1.5">
                             {item.tags.slice(0, 3).map((tag) => (
                               <span
-                                key={tag}
+                                key={`proj-${tag}`}
                                 style={{ backgroundColor: 'var(--se-row-active)' }}
-                                className="rounded px-1.5 py-0.5 text-[11px] text-secondary"
+                                className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-secondary"
                               >
-                                {tag}
+                                <Folder className="size-[9.5px] text-tertiary" />
+                                <span>{tag}</span>
+                              </span>
+                            ))}
+                            {item.personalTags.slice(0, 2).map((tag) => (
+                              <span
+                                key={`tag-${tag}`}
+                                style={{ borderColor: 'var(--se-divider)' }}
+                                className="inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[11px] text-secondary"
+                              >
+                                <TagIcon className="size-[9px] text-tertiary" />
+                                <span>{tag}</span>
                               </span>
                             ))}
                           </div>
@@ -1735,7 +1937,7 @@ export function SpacePage() {
           >
             <div className="flex items-center justify-between gap-2">
               <h2 id="space-tag-title" className="truncate text-[15px] font-semibold text-primary">
-                管理标签 · {taggingItem.title}
+                管理项目 / 标签 · {taggingItem.title}
               </h2>
               <button
                 type="button"
@@ -1748,30 +1950,36 @@ export function SpacePage() {
             </div>
 
             <p className="mt-1.5 text-[12.5px] text-tertiary">
-              团队中可见该条目的成员共享标签，可用于快速聚合筛选。
+              可同时关联 Project 与 Tag 便于交叉筛选；点击 Done 后统一保存。
             </p>
 
-            <div className="mt-4">
+            {/* Project */}
+            <div className="mt-4 space-y-2">
+              <div className="flex items-center gap-1.5 text-[12px] font-medium text-secondary">
+                <Folder className="size-[13px] text-tertiary" />
+                <span>Project</span>
+              </div>
               <TagInput
                 size="md"
-                value={tagModalDraft.map((t) => ({ value: t, valid: true }))}
-                onChange={handleModalSdkTagChange}
-                placeholder="输入标签后按回车或逗号…"
+                value={tagModalDraft.team.map((t) => ({ value: t, valid: true }))}
+                onChange={(nextTags) =>
+                  updateTagModalScopeDraft(
+                    'team',
+                    nextTags.map((t) => t.value),
+                  )
+                }
+                placeholder="输入 Project 后按回车或逗号…"
                 delimiters={[',', '，', ' ']}
               />
-            </div>
-
-            {tags.length > 0 && (
-              <div className="mt-3.5">
-                <div className="mb-1.5 text-[11.5px] text-tertiary">点击快捷切换团队标签</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {tags.map((t) => {
-                    const active = tagModalDraft.includes(t);
+              {projects.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {projects.map((t) => {
+                    const active = tagModalDraft.team.includes(t);
                     return (
                       <button
                         key={t}
                         type="button"
-                        onClick={() => toggleQuickTagInModal(t)}
+                        onClick={() => toggleQuickTagInModal('team', t)}
                         style={{
                           backgroundColor: active ? 'var(--se-row-active)' : 'transparent',
                           borderColor: 'var(--se-divider)',
@@ -1787,8 +1995,53 @@ export function SpacePage() {
                     );
                   })}
                 </div>
+              )}
+            </div>
+
+            {/* Tag */}
+            <div className="mt-4 space-y-2">
+              <div className="flex items-center gap-1.5 text-[12px] font-medium text-secondary">
+                <TagIcon className="size-[13px] text-tertiary" />
+                <span>Tag</span>
               </div>
-            )}
+              <TagInput
+                size="md"
+                value={tagModalDraft.personal.map((t) => ({ value: t, valid: true }))}
+                onChange={(nextTags) =>
+                  updateTagModalScopeDraft(
+                    'personal',
+                    nextTags.map((t) => t.value),
+                  )
+                }
+                placeholder="输入 Tag 后按回车或逗号…"
+                delimiters={[',', '，', ' ']}
+              />
+              {personalTags.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {personalTags.map((t) => {
+                    const active = tagModalDraft.personal.includes(t);
+                    return (
+                      <button
+                        key={t}
+                        type="button"
+                        onClick={() => toggleQuickTagInModal('personal', t)}
+                        style={{
+                          backgroundColor: active ? 'var(--se-row-active)' : 'transparent',
+                          borderColor: 'var(--se-divider)',
+                          color: active
+                            ? 'var(--se-sidebar-title)'
+                            : 'var(--color-text-secondary)',
+                        }}
+                        className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[12px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+                      >
+                        {active && <Check className="size-[11px]" />}
+                        <span>{t}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             <div className="mt-5 flex justify-end gap-2">
               <Button
@@ -1884,10 +2137,10 @@ export function SpacePage() {
       )}
 
       {/* 删除标签确认弹窗 */}
-      {deletingTagName && (
+      {deletingTagTarget && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4"
-          onClick={() => setDeletingTagName(null)}
+          onClick={() => setDeletingTagTarget(null)}
         >
           <div
             role="dialog"
@@ -1906,12 +2159,12 @@ export function SpacePage() {
                 id="delete-space-tag-title"
                 className="text-[16px] font-semibold text-primary"
               >
-                Delete tag?
+                {deletingTagTarget.scope === 'personal' ? 'Delete tag?' : 'Delete project?'}
               </h2>
               <button
                 type="button"
                 aria-label="关闭"
-                onClick={() => setDeletingTagName(null)}
+                onClick={() => setDeletingTagTarget(null)}
                 className="flex size-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
               >
                 <CloseBold className="size-[13px]" />
@@ -1919,8 +2172,9 @@ export function SpacePage() {
             </div>
 
             <p className="mt-2 text-[13.5px] leading-[1.6] text-secondary">
-              将移除标签 <span className="font-medium text-primary">{deletingTagName}</span>{' '}
-              并从所有已关联条目中取消该标签，不会删除任何文件本身。
+              将移除 {deletingTagTarget.scope === 'personal' ? 'Tag' : 'Project'}{' '}
+              <span className="font-medium text-primary">{deletingTagTarget.name}</span>{' '}
+              并取消它与所有条目的关联，不会删除任何文件本身。
             </p>
 
             <div className="mt-5 flex items-center justify-end gap-2">
@@ -1929,7 +2183,7 @@ export function SpacePage() {
                 color="secondary"
                 size="sm"
                 pill={false}
-                onClick={() => setDeletingTagName(null)}
+                onClick={() => setDeletingTagTarget(null)}
               >
                 Cancel
               </Button>
@@ -1939,9 +2193,9 @@ export function SpacePage() {
                 size="sm"
                 pill={false}
                 onClick={() => {
-                  const target = deletingTagName;
-                  setDeletingTagName(null);
-                  void deleteTag(target);
+                  const target = deletingTagTarget;
+                  setDeletingTagTarget(null);
+                  void deleteTag(target.name, target.scope);
                 }}
               >
                 Delete

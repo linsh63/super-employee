@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { services } from '@/services/registry';
 import { useAsyncTaskStore } from '@/stores/useAsyncTaskStore';
-import type { SpaceItem } from '@/types/domain';
+import type { SpaceItem, SpaceTagScope } from '@/types/domain';
 
 export interface SpaceLocateTarget {
   itemId: string;
@@ -11,9 +11,13 @@ export interface SpaceLocateTarget {
 
 interface SpaceState {
   items: SpaceItem[];
-  tags: string[];
-  recentIds: string[];
+  /** Project 列表（对应 SpaceItem.tags） */
+  projects: string[];
+  /** Tag 列表（对应 SpaceItem.personalTags） */
+  personalTags: string[];
   loadedForUserId: string | null;
+  /** 两个独立维度：支持同时选中（取交集），也支持单独取消其中一个 */
+  selectedProject: string | null;
   selectedTag: string | null;
   activeItemId: string | null;
   editingOnOpen: boolean;
@@ -22,21 +26,28 @@ interface SpaceState {
 
   loadSpace: (userId: string) => Promise<void>;
   selectAllView: () => void;
-  selectTagView: (tag: string) => void;
-  openItem: (
-    itemId: string,
-    options?: { startEditing?: boolean; preserveRecentsOrder?: boolean },
-  ) => void;
+  toggleProjectFilter: (name: string) => void;
+  toggleTagFilter: (name: string) => void;
+  clearProjectFilter: () => void;
+  clearTagFilter: () => void;
+  openItem: (itemId: string, startEditing?: boolean) => void;
   openItemWithLocate: (itemId: string, snippet: string) => void;
   clearLocateTarget: () => void;
   closeItem: () => void;
   consumeEditingOnOpen: () => void;
 
-  createTag: (tag: string) => Promise<string>;
-  renameTag: (oldTag: string, newTag: string) => Promise<void>;
-  deleteTag: (tag: string) => Promise<void>;
-  createDocument: (userId: string, initialTag?: string | null) => Promise<SpaceItem>;
-  uploadFiles: (userId: string, files: File[], initialTag?: string | null) => Promise<void>;
+  createTag: (tag: string, scope: SpaceTagScope) => Promise<string>;
+  renameTag: (oldTag: string, newTag: string, scope: SpaceTagScope) => Promise<void>;
+  deleteTag: (tag: string, scope: SpaceTagScope) => Promise<void>;
+  createDocument: (
+    userId: string,
+    initialFilters?: { project?: string | null; tag?: string | null },
+  ) => Promise<SpaceItem>;
+  uploadFiles: (
+    userId: string,
+    files: File[],
+    initialFilters?: { project?: string | null; tag?: string | null },
+  ) => Promise<void>;
   updateDocument: (params: {
     itemId: string;
     userId: string;
@@ -44,83 +55,105 @@ interface SpaceState {
     content: string;
   }) => Promise<void>;
   renameItem: (itemId: string, title: string) => Promise<void>;
-  updateItemTags: (itemId: string, tags: string[]) => Promise<void>;
+  updateItemTags: (
+    itemId: string,
+    payload: { tags: string[]; personalTags: string[] },
+  ) => Promise<void>;
   deleteItem: (itemId: string) => Promise<void>;
 }
 
 export const useSpaceStore = create<SpaceState>((set, get) => ({
   items: [],
-  tags: [],
-  recentIds: [],
+  projects: [],
+  personalTags: [],
   loadedForUserId: null,
+  selectedProject: null,
   selectedTag: null,
   activeItemId: null,
   editingOnOpen: false,
   locateTarget: null,
 
   async loadSpace(userId) {
-    const [items, tags] = await Promise.all([
+    const [items, tagGroups] = await Promise.all([
       services.core.space.listItems(userId),
       services.core.space.listTags(userId),
     ]);
     const itemIdSet = new Set(items.map((it) => it.id));
     const currentActive = get().activeItemId;
     const currentLocate = get().locateTarget;
-    const currentRecents = get().recentIds.filter((id) => itemIdSet.has(id));
-    const nextRecents =
-      currentRecents.length > 0 ? currentRecents : items.slice(0, 3).map((it) => it.id);
+    const currentProject = get().selectedProject;
+    const currentTag = get().selectedTag;
 
     set({
       items,
-      tags,
-      recentIds: nextRecents,
+      projects: tagGroups.team,
+      personalTags: tagGroups.personal,
       loadedForUserId: userId,
       activeItemId: currentActive && itemIdSet.has(currentActive) ? currentActive : null,
       locateTarget: currentLocate && itemIdSet.has(currentLocate.itemId) ? currentLocate : null,
+      selectedProject:
+        currentProject && tagGroups.team.includes(currentProject) ? currentProject : null,
       selectedTag:
-        get().selectedTag && tags.includes(get().selectedTag!) ? get().selectedTag : null,
+        currentTag && tagGroups.personal.includes(currentTag) ? currentTag : null,
     });
   },
 
   selectAllView() {
-    set({ selectedTag: null, activeItemId: null, editingOnOpen: false, locateTarget: null });
+    set({
+      selectedProject: null,
+      selectedTag: null,
+      activeItemId: null,
+      editingOnOpen: false,
+      locateTarget: null,
+    });
   },
 
-  selectTagView(tag) {
-    set({ selectedTag: tag, activeItemId: null, editingOnOpen: false, locateTarget: null });
-  },
-
-  openItem(itemId, options) {
-    const startEditing = options?.startEditing ?? false;
-    const preserveRecentsOrder = options?.preserveRecentsOrder ?? false;
+  toggleProjectFilter(name) {
     set((state) => {
-      const alreadyInRecents = state.recentIds.includes(itemId);
-      const nextRecents =
-        preserveRecentsOrder || alreadyInRecents
-          ? state.recentIds
-          : [itemId, ...state.recentIds].slice(0, 6);
+      const clickingActiveInList = state.selectedProject === name && !state.activeItemId;
       return {
-        activeItemId: itemId,
-        editingOnOpen: startEditing,
+        selectedProject: clickingActiveInList ? null : name,
+        activeItemId: null,
+        editingOnOpen: false,
         locateTarget: null,
-        recentIds: nextRecents,
       };
+    });
+  },
+
+  toggleTagFilter(name) {
+    set((state) => {
+      const clickingActiveInList = state.selectedTag === name && !state.activeItemId;
+      return {
+        selectedTag: clickingActiveInList ? null : name,
+        activeItemId: null,
+        editingOnOpen: false,
+        locateTarget: null,
+      };
+    });
+  },
+
+  clearProjectFilter() {
+    set({ selectedProject: null, locateTarget: null });
+  },
+
+  clearTagFilter() {
+    set({ selectedTag: null, locateTarget: null });
+  },
+
+  openItem(itemId, startEditing = false) {
+    set({
+      activeItemId: itemId,
+      editingOnOpen: startEditing,
+      locateTarget: null,
     });
   },
 
   openItemWithLocate(itemId, snippet) {
     const trimmed = snippet.trim();
-    set((state) => {
-      const alreadyInRecents = state.recentIds.includes(itemId);
-      const nextRecents = alreadyInRecents
-        ? state.recentIds
-        : [itemId, ...state.recentIds].slice(0, 6);
-      return {
-        activeItemId: itemId,
-        editingOnOpen: false,
-        locateTarget: trimmed ? { itemId, snippet: trimmed, nonce: Date.now() } : null,
-        recentIds: nextRecents,
-      };
+    set({
+      activeItemId: itemId,
+      editingOnOpen: false,
+      locateTarget: trimmed ? { itemId, snippet: trimmed, nonce: Date.now() } : null,
     });
   },
 
@@ -138,62 +171,111 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
     }
   },
 
-  async createTag(tag) {
-    const normalized = await services.core.space.createTag(tag);
+  async createTag(tag, scope) {
+    const normalized = await services.core.space.createTag(tag, scope);
     if (!normalized) return '';
-    set((state) => ({
-      tags: state.tags.includes(normalized) ? state.tags : [...state.tags, normalized],
-    }));
+    set((state) =>
+      scope === 'personal'
+        ? {
+            personalTags: state.personalTags.includes(normalized)
+              ? state.personalTags
+              : [...state.personalTags, normalized],
+          }
+        : {
+            projects: state.projects.includes(normalized)
+              ? state.projects
+              : [...state.projects, normalized],
+          },
+    );
     return normalized;
   },
 
-  async renameTag(oldTag, newTag) {
+  async renameTag(oldTag, newTag, scope) {
     const next = newTag.trim().replace(/^#/, '');
     if (!next || next === oldTag) return;
     set((state) => ({
-      tags: Array.from(new Set(state.tags.map((t) => (t === oldTag ? next : t)))),
-      selectedTag: state.selectedTag === oldTag ? next : state.selectedTag,
-      items: state.items.map((it) =>
-        it.tags.includes(oldTag)
+      projects:
+        scope === 'team'
+          ? Array.from(new Set(state.projects.map((t) => (t === oldTag ? next : t))))
+          : state.projects,
+      personalTags:
+        scope === 'personal'
+          ? Array.from(new Set(state.personalTags.map((t) => (t === oldTag ? next : t))))
+          : state.personalTags,
+      selectedProject:
+        scope === 'team' && state.selectedProject === oldTag ? next : state.selectedProject,
+      selectedTag:
+        scope === 'personal' && state.selectedTag === oldTag ? next : state.selectedTag,
+      items: state.items.map((it) => {
+        if (scope === 'personal') {
+          return it.personalTags.includes(oldTag)
+            ? {
+                ...it,
+                personalTags: Array.from(
+                  new Set(it.personalTags.map((t) => (t === oldTag ? next : t))),
+                ),
+              }
+            : it;
+        }
+        return it.tags.includes(oldTag)
           ? { ...it, tags: Array.from(new Set(it.tags.map((t) => (t === oldTag ? next : t)))) }
-          : it,
-      ),
+          : it;
+      }),
     }));
-    await services.core.space.renameTag(oldTag, next);
+    await services.core.space.renameTag(oldTag, next, scope);
   },
 
-  async deleteTag(tag) {
+  async deleteTag(tag, scope) {
     set((state) => ({
-      tags: state.tags.filter((t) => t !== tag),
-      selectedTag: state.selectedTag === tag ? null : state.selectedTag,
-      items: state.items.map((it) =>
-        it.tags.includes(tag) ? { ...it, tags: it.tags.filter((t) => t !== tag) } : it,
-      ),
+      projects:
+        scope === 'team' ? state.projects.filter((t) => t !== tag) : state.projects,
+      personalTags:
+        scope === 'personal'
+          ? state.personalTags.filter((t) => t !== tag)
+          : state.personalTags,
+      selectedProject:
+        scope === 'team' && state.selectedProject === tag ? null : state.selectedProject,
+      selectedTag:
+        scope === 'personal' && state.selectedTag === tag ? null : state.selectedTag,
+      items: state.items.map((it) => {
+        if (scope === 'personal') {
+          return it.personalTags.includes(tag)
+            ? { ...it, personalTags: it.personalTags.filter((t) => t !== tag) }
+            : it;
+        }
+        return it.tags.includes(tag)
+          ? { ...it, tags: it.tags.filter((t) => t !== tag) }
+          : it;
+      }),
     }));
-    await services.core.space.deleteTag(tag);
+    await services.core.space.deleteTag(tag, scope);
   },
 
-  async createDocument(userId, initialTag) {
-    const tags = initialTag ? [initialTag] : [];
+  async createDocument(userId, initialFilters) {
+    const tags = initialFilters?.project ? [initialFilters.project] : [];
+    const personalTags = initialFilters?.tag ? [initialFilters.tag] : [];
     const created = await services.core.space.createDocument({
       userId,
       title: '未命名文档.md',
       content: '',
       tags,
+      personalTags,
     });
     set((state) => ({
       items: [created, ...state.items],
-      tags: Array.from(new Set([...state.tags, ...created.tags])),
+      projects: Array.from(new Set([...state.projects, ...created.tags])),
+      personalTags: Array.from(new Set([...state.personalTags, ...created.personalTags])),
       activeItemId: created.id,
       editingOnOpen: true,
-      recentIds: [created.id, ...state.recentIds.filter((id) => id !== created.id)].slice(0, 6),
+      locateTarget: null,
     }));
     return created;
   },
 
-  async uploadFiles(userId, files, initialTag) {
+  async uploadFiles(userId, files, initialFilters) {
     const taskStore = useAsyncTaskStore.getState();
-    const initialTags = initialTag ? [initialTag] : [];
+    const initialProjects = initialFilters?.project ? [initialFilters.project] : [];
+    const initialPersonalTags = initialFilters?.tag ? [initialFilters.tag] : [];
 
     for (const file of files) {
       let content = '';
@@ -211,7 +293,8 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
         fileName: file.name,
         content,
         sizeBytes: file.size,
-        tags: initialTags,
+        tags: initialProjects,
+        personalTags: initialPersonalTags,
       });
 
       const taskId = taskStore.enqueueTask({
@@ -221,7 +304,8 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
 
       set((state) => ({
         items: [item, ...state.items],
-        tags: Array.from(new Set([...state.tags, ...item.tags])),
+        projects: Array.from(new Set([...state.projects, ...item.tags])),
+        personalTags: Array.from(new Set([...state.personalTags, ...item.personalTags])),
       }));
 
       void readyPromise
@@ -260,21 +344,29 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
     await services.core.space.renameItem(itemId, trimmed);
   },
 
-  async updateItemTags(itemId, nextTags) {
-    const cleanTags = Array.from(
-      new Set(nextTags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)),
+  async updateItemTags(itemId, { tags, personalTags }) {
+    const cleanProjects = Array.from(
+      new Set(tags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)),
+    );
+    const cleanPersonal = Array.from(
+      new Set(personalTags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)),
     );
     set((state) => ({
-      items: state.items.map((it) => (it.id === itemId ? { ...it, tags: cleanTags } : it)),
-      tags: Array.from(new Set([...state.tags, ...cleanTags])),
+      items: state.items.map((it) =>
+        it.id === itemId ? { ...it, tags: cleanProjects, personalTags: cleanPersonal } : it,
+      ),
+      projects: Array.from(new Set([...state.projects, ...cleanProjects])),
+      personalTags: Array.from(new Set([...state.personalTags, ...cleanPersonal])),
     }));
-    await services.core.space.updateItemTags(itemId, cleanTags);
+    await services.core.space.updateItemTags(itemId, {
+      tags: cleanProjects,
+      personalTags: cleanPersonal,
+    });
   },
 
   async deleteItem(itemId) {
     set((state) => ({
       items: state.items.filter((it) => it.id !== itemId),
-      recentIds: state.recentIds.filter((id) => id !== itemId),
       activeItemId: state.activeItemId === itemId ? null : state.activeItemId,
       editingOnOpen: state.activeItemId === itemId ? false : state.editingOnOpen,
     }));

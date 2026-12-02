@@ -9,6 +9,8 @@ import type {
   PendingDecision,
   ProjectSpace,
   SpaceItem,
+  SpaceTagGroups,
+  SpaceTagScope,
   UserProfile,
 } from '@/types/domain';
 
@@ -59,15 +61,16 @@ export interface IMeetingService {
 
 export interface ISpaceService {
   listItems(userId: string): Promise<SpaceItem[]>;
-  listTags(userId: string): Promise<string[]>;
-  createTag(tag: string): Promise<string>;
-  renameTag(oldTag: string, newTag: string): Promise<void>;
-  deleteTag(tag: string): Promise<void>;
+  listTags(userId: string): Promise<SpaceTagGroups>;
+  createTag(tag: string, scope: SpaceTagScope): Promise<string>;
+  renameTag(oldTag: string, newTag: string, scope: SpaceTagScope): Promise<void>;
+  deleteTag(tag: string, scope: SpaceTagScope): Promise<void>;
   createDocument(params: {
     userId: string;
     title: string;
     content: string;
     tags?: string[];
+    personalTags?: string[];
   }): Promise<SpaceItem>;
   uploadFile(params: {
     userId: string;
@@ -75,6 +78,7 @@ export interface ISpaceService {
     content: string;
     sizeBytes: number;
     tags?: string[];
+    personalTags?: string[];
   }): Promise<{ item: SpaceItem; readyPromise: Promise<SpaceItem> }>;
   updateDocument(params: {
     itemId: string;
@@ -83,7 +87,10 @@ export interface ISpaceService {
     content: string;
   }): Promise<SpaceItem>;
   renameItem(itemId: string, title: string): Promise<void>;
-  updateItemTags(itemId: string, tags: string[]): Promise<void>;
+  updateItemTags(
+    itemId: string,
+    payload: { tags: string[]; personalTags: string[] },
+  ): Promise<void>;
   deleteItem(itemId: string): Promise<void>;
 }
 
