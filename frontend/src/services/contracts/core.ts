@@ -35,7 +35,7 @@ export interface IChatService {
     userId: string;
     sessionId: string;
     content: string;
-  }): Promise<{ taskId: string; resultPromise: Promise<AiMessage> }>;
+  }): Promise<AiMessage>;
   renameSession(sessionId: string, title: string): Promise<void>;
   deleteSession(sessionId: string): Promise<void>;
 }
@@ -75,7 +75,7 @@ export interface ISpaceService {
     content: string;
     sizeBytes: number;
     tags?: string[];
-  }): Promise<{ item: SpaceItem; taskId: string; readyPromise: Promise<SpaceItem> }>;
+  }): Promise<{ item: SpaceItem; readyPromise: Promise<SpaceItem> }>;
   updateDocument(params: {
     itemId: string;
     userId: string;

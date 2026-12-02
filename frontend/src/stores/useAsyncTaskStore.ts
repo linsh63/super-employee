@@ -18,7 +18,7 @@ export const useAsyncTaskStore = create<AsyncTaskState>((set, get) => ({
   tasks: [],
 
   enqueueTask({ id, type, label, silent = false }) {
-    const taskId = id ?? `task_${type}_${Date.now().toString(36)}`;
+    const taskId = id ?? `task_${type}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     const record: AsyncTaskRecord = {
       id: taskId,
       type,

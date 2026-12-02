@@ -328,7 +328,7 @@ export interface AutomationMemoryPolicy {
 
 ### 5.1 全链路非阻塞异步引擎（`INV-01` 核心实现）
 
-所有耗时操作统一走 **「立即返回 `taskId` + 乐观插入占位态 + 全局引擎异步追踪回填」** 模式，彻底杜绝界面锁死与切页丢态：
+Chat 发送后立即插入占位消息，Space 上传后显示处理中条目。Store 用本地任务 ID 跟踪交互。Chat 的服务契约返回回答结果，Space 的服务契约返回条目和索引就绪结果。远程任务 ID 和请求方式由适配层处理。
 
 ```mermaid
 sequenceDiagram
@@ -337,17 +337,14 @@ sequenceDiagram
     participant T as useAsyncTaskStore
     participant SVC as Service Adapter（Mock / Api）
 
-    U->>S: 触发动作（提问 / 群发 / 上传文档 / 一键生成纪要 / Owner 确认）
-    S->>U: 立即清空并释放输入框 + 插入「处理中/思考中」占位态
+    U->>S: 发起提问或上传
     S->>SVC: 提交异步请求
-    SVC-->>S: 返回 taskId（或异步句柄）
-    S->>T: 注册后台任务（taskId, type, onProgress, onComplete）
+    S->>U: 显示思考中或处理中
+    S->>T: 跟踪本地任务
     Note over U,T: 用户可自由继续输入、切换会话或跳转其他一级模块
-    loop 轻量轮询（Api 模式）或定时器推进（Mock 模式）
-        T->>SVC: 查询任务状态（running / progress / completed）
-        SVC-->>T: 返回中间进度（如文档巡查 1/2）或最终结果
-        T->>S: 原地回填占位对象并触发关联模块联动刷新
-    end
+    SVC-->>S: 返回回答或已就绪的资料
+    S->>T: 更新任务状态
+    S-->>U: 回填原会话或资料条目
 ```
 
 - **覆盖的 5 类核心异步任务**：
@@ -386,3 +383,5 @@ sequenceDiagram
    - `VITE_DATA_MODE=mock`（原型与 Demo 默认模式）：全部由 `MockService` + `MockSeed` 驱动，支持完整演示闭环。
    - `VITE_DATA_MODE=api`（联调模式）：核心模块走 `coreApiService`（经 `/api/v1` 代理携带 `Authorization: Bearer <token>`），外部接入模块可通过 `VITE_EXTERNAL_MODE=mock|api` 独立控制是否先保留前端交互态。
 3. **MockSeed 样例数据热替换**：所有模拟的多项目数据（角色、项目、群聊历史、文件夹文档、历史/待生成会议、外部绑定源、开局引导与回归用例）集中存放在 `src/services/mock/seed/`，待用户提供并行项目数据时直接按接口结构替换该目录即可，**无需改动任何组件或业务逻辑**。
+
+Chat 页面和 Store 通过 `IChatService` 接收回答。Harness 在 FastAPI 进程里运行，浏览器请求由 `/api/v1` 代理转发。接入现有 Harness 时，适配层负责把 `/qa/ask` 的会话、正文和引用转换为前端模型。

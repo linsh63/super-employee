@@ -117,11 +117,10 @@ export const coreMockService: ICoreServices = {
     },
     async askQuestion({ userId, content }) {
       const user = findUserOrFallback(userId);
-      const taskId = `qa_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
       const delayMs = 1600 + Math.round(Math.random() * 900);
       const seconds = Math.max(2, Math.round(delayMs / 1000));
 
-      const resultPromise = new Promise<AiMessage>((resolve) => {
+      return new Promise<AiMessage>((resolve) => {
         window.setTimeout(() => {
           const text = content.trim();
           const nowTime = new Date().toLocaleTimeString('zh-CN', {
@@ -211,8 +210,6 @@ export const coreMockService: ICoreServices = {
           });
         }, delayMs);
       });
-
-      return { taskId, resultPromise };
     },
     async renameSession() {
       // 原型状态已由 Zustand Store 实时更新
@@ -335,7 +332,6 @@ export const coreMockService: ICoreServices = {
       const cleanTags = tags
         .map((t) => t.trim().replace(/^#/, ''))
         .filter(Boolean);
-      const taskId = `upload_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
       const nextOrder =
         mockSpaceItems.reduce((max, item) => Math.max(max, item.updatedOrder), 100) + 1;
       const item: SpaceItem = {
@@ -365,7 +361,7 @@ export const coreMockService: ICoreServices = {
         }, 1100);
       });
 
-      return { item: { ...item, tags: [...item.tags] }, taskId, readyPromise };
+      return { item: { ...item, tags: [...item.tags] }, readyPromise };
     },
     async updateDocument({ itemId, userId, title, content }) {
       const user = findUserOrFallback(userId);

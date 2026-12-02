@@ -114,13 +114,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }));
     }
 
-    // 非阻塞提交异步问答任务：输入框已立即可用，切会话也不会丢失回填
-    const { taskId, resultPromise } = await services.core.chat.askQuestion({
-      userId,
-      sessionId: targetSessionId,
-      content,
-    });
-
+    const sessionId = targetSessionId;
+    const taskId = placeholderId;
     useAsyncTaskStore.getState().enqueueTask({
       id: taskId,
       type: 'ai_qa',
@@ -128,13 +123,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
       silent: true,
     });
 
-    const sidForReply = targetSessionId;
-    resultPromise
+    void services.core.chat.askQuestion({ userId, sessionId, content })
       .then((finalReply) => {
         useAsyncTaskStore.getState().markCompleted(taskId);
         set((state) => ({
           sessions: state.sessions.map((s) =>
-            s.id === sidForReply
+            s.id === sessionId
               ? {
                   ...s,
                   messages: s.messages.map((m) => (m.id === placeholderId ? finalReply : m)),
@@ -147,7 +141,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         useAsyncTaskStore.getState().markFailed(taskId);
         set((state) => ({
           sessions: state.sessions.map((s) =>
-            s.id === sidForReply
+            s.id === sessionId
               ? {
                   ...s,
                   messages: s.messages.map((m) =>

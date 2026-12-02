@@ -172,7 +172,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
         content = `# ${file.name}\n\n（空文件）`;
       }
 
-      const { item, taskId, readyPromise } = await services.core.space.uploadFile({
+      const { item, readyPromise } = await services.core.space.uploadFile({
         userId,
         fileName: file.name,
         content,
@@ -180,8 +180,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
         tags: initialTags,
       });
 
-      taskStore.enqueueTask({
-        id: taskId,
+      const taskId = taskStore.enqueueTask({
         type: 'doc_ingest',
         label: `收录 ${file.name}`,
       });

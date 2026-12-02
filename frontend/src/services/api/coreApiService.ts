@@ -1,6 +1,6 @@
 import type { ICoreServices } from '@/services/contracts/core';
 import { apiRequest, clearStoredAuth, setStoredAuth } from '@/services/api/httpClient';
-import type { AuthSession, SpaceItem, UserProfile } from '@/types/domain';
+import type { AiMessage, AuthSession, SpaceItem, UserProfile } from '@/types/domain';
 
 /**
  * FastAPI 真实后端适配骨架（VITE_DATA_MODE=api 时启用）
@@ -55,10 +55,7 @@ export const coreApiService: ICoreServices = {
         method: 'POST',
         body: JSON.stringify({ session_id: sessionId, content }),
       });
-      return {
-        taskId: task.task_id,
-        resultPromise: apiRequest(`/chat/tasks/${encodeURIComponent(task.task_id)}`),
-      };
+      return apiRequest<AiMessage>(`/chat/tasks/${encodeURIComponent(task.task_id)}`);
     },
     async renameSession(sessionId, title) {
       await apiRequest(`/chat/sessions/${encodeURIComponent(sessionId)}`, {
@@ -138,7 +135,6 @@ export const coreApiService: ICoreServices = {
       });
       return {
         item: res.item,
-        taskId: res.task_id,
         readyPromise: apiRequest<SpaceItem>(
           `/space/tasks/${encodeURIComponent(res.task_id)}`,
         ),
