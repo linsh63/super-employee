@@ -14,9 +14,39 @@ import {
   SEED_MEETINGS,
   SEED_ONBOARDING_PROMPTS,
   SEED_PROJECTS,
+  SEED_SPACE_ITEMS,
   SEED_USERS,
 } from '@/services/mock/seed';
-import type { AiMessage, AuthSession, UserProfile } from '@/types/domain';
+import type { AiMessage, AuthSession, SpaceItem, UserProfile } from '@/types/domain';
+
+let mockSpaceItems: SpaceItem[] = SEED_SPACE_ITEMS.map((item) => ({
+  ...item,
+  tags: [...item.tags],
+}));
+/** 仅存放用户在侧边栏主动新建的空标签；种子标签自动从当前用户可见条目推导，避免跨项目侧信道暴露 */
+let userCreatedSpaceTags: string[] = [];
+
+function formatSizeLabel(bytes: number): string {
+  if (bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function nowLabel(): string {
+  const time = new Date().toLocaleTimeString('zh-CN', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  return `今天 ${time}`;
+}
+
+function userAvatarColor(user: UserProfile): SpaceItem['authorAvatarColor'] {
+  if (user.avatarTone === 'terracotta') return 'danger';
+  if (user.avatarTone === 'slate') return 'secondary';
+  return 'primary';
+}
 
 function findUserOrFallback(userId?: string | null): UserProfile {
   if (userId) {
@@ -217,6 +247,170 @@ export const coreMockService: ICoreServices = {
     async listMeetings(userId: string) {
       const user = findUserOrFallback(userId);
       return SEED_MEETINGS.filter((m) => user.accessibleProjectIds.includes(m.projectId));
+    },
+  },
+  space: {
+    async listItems(userId: string) {
+      const user = findUserOrFallback(userId);
+      return mockSpaceItems
+        .filter((item) => user.accessibleProjectIds.includes(item.projectId))
+        .sort((a, b) => b.updatedOrder - a.updatedOrder)
+        .map((item) => ({ ...item, tags: [...item.tags] }));
+    },
+    async listTags(userId: string) {
+      const user = findUserOrFallback(userId);
+      const visibleItems = mockSpaceItems.filter((item) =>
+        user.accessibleProjectIds.includes(item.projectId),
+      );
+      const tagSet = new Set<string>();
+      for (const item of visibleItems) {
+        for (const tag of item.tags) {
+          tagSet.add(tag);
+        }
+      }
+      for (const tag of userCreatedSpaceTags) {
+        tagSet.add(tag);
+      }
+      return Array.from(tagSet);
+    },
+    async createTag(tag: string) {
+      const normalized = tag.trim().replace(/^#/, '');
+      if (normalized && !userCreatedSpaceTags.includes(normalized)) {
+        userCreatedSpaceTags = [...userCreatedSpaceTags, normalized];
+      }
+      return normalized;
+    },
+    async renameTag(oldTag: string, newTag: string) {
+      const next = newTag.trim().replace(/^#/, '');
+      if (!next || next === oldTag) return;
+      userCreatedSpaceTags = Array.from(
+        new Set(userCreatedSpaceTags.map((t) => (t === oldTag ? next : t))),
+      );
+      mockSpaceItems = mockSpaceItems.map((item) => {
+        if (!item.tags.includes(oldTag)) return item;
+        return {
+          ...item,
+          tags: Array.from(new Set(item.tags.map((t) => (t === oldTag ? next : t)))),
+        };
+      });
+    },
+    async deleteTag(tag: string) {
+      userCreatedSpaceTags = userCreatedSpaceTags.filter((t) => t !== tag);
+      mockSpaceItems = mockSpaceItems.map((item) =>
+        item.tags.includes(tag)
+          ? { ...item, tags: item.tags.filter((t) => t !== tag) }
+          : item,
+      );
+    },
+    async createDocument({ userId, title, content, tags = [] }) {
+      const user = findUserOrFallback(userId);
+      const cleanTags = tags
+        .map((t) => t.trim().replace(/^#/, ''))
+        .filter(Boolean);
+      const nextOrder =
+        mockSpaceItems.reduce((max, item) => Math.max(max, item.updatedOrder), 100) + 1;
+      const bytes = new TextEncoder().encode(content).length;
+      const created: SpaceItem = {
+        id: `doc_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+        type: 'document',
+        title: title.trim() || '未命名文档.md',
+        content,
+        projectId: 'general',
+        tags: cleanTags,
+        sourceKind: 'manual',
+        authorName: user.name,
+        authorAvatarText: user.avatarText,
+        authorAvatarColor: userAvatarColor(user),
+        sourceDetail: '团队文档 · 手动创建',
+        sizeLabel: formatSizeLabel(bytes),
+        updatedAt: nowLabel(),
+        updatedOrder: nextOrder,
+        ingestState: 'ready',
+      };
+      mockSpaceItems = [created, ...mockSpaceItems];
+      return { ...created, tags: [...created.tags] };
+    },
+    async uploadFile({ userId, fileName, content, sizeBytes, tags = [] }) {
+      const user = findUserOrFallback(userId);
+      const cleanTags = tags
+        .map((t) => t.trim().replace(/^#/, ''))
+        .filter(Boolean);
+      const taskId = `upload_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+      const nextOrder =
+        mockSpaceItems.reduce((max, item) => Math.max(max, item.updatedOrder), 100) + 1;
+      const item: SpaceItem = {
+        id: `doc_up_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+        type: 'document',
+        title: fileName.trim() || '上传文档.md',
+        content,
+        projectId: 'general',
+        tags: cleanTags,
+        sourceKind: 'upload',
+        authorName: user.name,
+        authorAvatarText: user.avatarText,
+        authorAvatarColor: userAvatarColor(user),
+        sourceDetail: '本地上传 · 文件收录',
+        sizeLabel: formatSizeLabel(sizeBytes || new TextEncoder().encode(content).length),
+        updatedAt: nowLabel(),
+        updatedOrder: nextOrder,
+        ingestState: 'processing',
+      };
+      mockSpaceItems = [item, ...mockSpaceItems];
+
+      const readyPromise = new Promise<SpaceItem>((resolve) => {
+        window.setTimeout(() => {
+          const completed: SpaceItem = { ...item, ingestState: 'ready' };
+          mockSpaceItems = mockSpaceItems.map((it) => (it.id === item.id ? completed : it));
+          resolve({ ...completed, tags: [...completed.tags] });
+        }, 1100);
+      });
+
+      return { item: { ...item, tags: [...item.tags] }, taskId, readyPromise };
+    },
+    async updateDocument({ itemId, userId, title, content }) {
+      const user = findUserOrFallback(userId);
+      const bytes = new TextEncoder().encode(content).length;
+      const nextOrder =
+        mockSpaceItems.reduce((max, item) => Math.max(max, item.updatedOrder), 100) + 1;
+      let updatedItem: SpaceItem | null = null;
+      mockSpaceItems = mockSpaceItems.map((item) => {
+        if (item.id !== itemId) return item;
+        updatedItem = {
+          ...item,
+          title: title.trim() || item.title,
+          content,
+          authorName: user.name,
+          authorAvatarText: user.avatarText,
+          authorAvatarColor: userAvatarColor(user),
+          sizeLabel: formatSizeLabel(bytes),
+          updatedAt: nowLabel(),
+          updatedOrder: nextOrder,
+        };
+        return updatedItem;
+      });
+      if (!updatedItem) {
+        throw new Error('文档不存在');
+      }
+      const result: SpaceItem = updatedItem;
+      return { ...result, tags: [...result.tags] };
+    },
+    async renameItem(itemId: string, title: string) {
+      const trimmed = title.trim();
+      if (!trimmed) return;
+      mockSpaceItems = mockSpaceItems.map((item) =>
+        item.id === itemId ? { ...item, title: trimmed } : item,
+      );
+    },
+    async updateItemTags(itemId: string, tags: string[]) {
+      const cleanTags = Array.from(
+        new Set(tags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)),
+      );
+      mockSpaceItems = mockSpaceItems.map((item) =>
+        item.id === itemId ? { ...item, tags: cleanTags } : item,
+      );
+    },
+    async deleteItem(itemId: string) {
+      mockSpaceItems = mockSpaceItems.filter((item) => item.id !== itemId);
     },
   },
 };

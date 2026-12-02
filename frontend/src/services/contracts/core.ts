@@ -8,6 +8,7 @@ import type {
   MeetingItem,
   PendingDecision,
   ProjectSpace,
+  SpaceItem,
   UserProfile,
 } from '@/types/domain';
 
@@ -56,6 +57,36 @@ export interface IMeetingService {
   listMeetings(userId: string): Promise<MeetingItem[]>;
 }
 
+export interface ISpaceService {
+  listItems(userId: string): Promise<SpaceItem[]>;
+  listTags(userId: string): Promise<string[]>;
+  createTag(tag: string): Promise<string>;
+  renameTag(oldTag: string, newTag: string): Promise<void>;
+  deleteTag(tag: string): Promise<void>;
+  createDocument(params: {
+    userId: string;
+    title: string;
+    content: string;
+    tags?: string[];
+  }): Promise<SpaceItem>;
+  uploadFile(params: {
+    userId: string;
+    fileName: string;
+    content: string;
+    sizeBytes: number;
+    tags?: string[];
+  }): Promise<{ item: SpaceItem; taskId: string; readyPromise: Promise<SpaceItem> }>;
+  updateDocument(params: {
+    itemId: string;
+    userId: string;
+    title: string;
+    content: string;
+  }): Promise<SpaceItem>;
+  renameItem(itemId: string, title: string): Promise<void>;
+  updateItemTags(itemId: string, tags: string[]): Promise<void>;
+  deleteItem(itemId: string): Promise<void>;
+}
+
 export interface ICoreServices {
   auth: IAuthService;
   workspace: IWorkspaceService;
@@ -64,4 +95,5 @@ export interface ICoreServices {
   decisions: IDecisionService;
   documents: IDocumentService;
   meetings: IMeetingService;
+  space: ISpaceService;
 }

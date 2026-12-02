@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '@openai/apps-sdk-ui/components/Button';
 import {
   ArrowRotateCcw,
@@ -11,6 +12,7 @@ import {
   Copy,
   DotsHorizontal,
   EditPencil,
+  ExternalLink,
   FileDocument,
   Search,
   SidebarRight,
@@ -42,6 +44,7 @@ function SourceTypeIcon({
 }
 
 export function AiChatPage() {
+  const navigate = useNavigate();
   const currentUser = useAuthStore((s) => s.currentUser);
   const {
     sessions,
@@ -303,7 +306,7 @@ export function AiChatPage() {
               style={{ color: 'var(--se-sidebar-title)' }}
               className="text-[18px] font-semibold tracking-tight"
             >
-              SuperE
+              Chat
             </span>
             <Button
               variant="ghost"
@@ -534,6 +537,15 @@ export function AiChatPage() {
                       </div>
                     )}
                     <p className="text-[12.5px] leading-[1.6] text-secondary">{cit.snippet}</p>
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/space?item=${encodeURIComponent(cit.targetId)}`)}
+                      style={{ color: 'var(--se-link-color)' }}
+                      className="mt-2 inline-flex items-center gap-1 text-[12px] hover:underline cursor-pointer"
+                    >
+                      <span>在 Space 中查看原文</span>
+                      <ExternalLink className="size-3" />
+                    </button>
                   </div>
                 )}
               </div>
@@ -881,7 +893,7 @@ export function AiChatPage() {
                         handleSend();
                       }
                     }}
-                    placeholder="Ask SuperE"
+                    placeholder="Ask SuperEmployee anything"
                     className="max-h-40 flex-1 resize-none bg-transparent py-1 pl-1 text-[14.5px] leading-[1.5] text-primary outline-none placeholder:text-tertiary"
                   />
 
@@ -926,7 +938,7 @@ export function AiChatPage() {
                         handleSend();
                       }
                     }}
-                    placeholder="Ask SuperE"
+                    placeholder="Ask SuperEmployee anything"
                     className="max-h-40 flex-1 resize-none bg-transparent py-1 pl-1 text-[14.5px] leading-[1.5] text-primary outline-none placeholder:text-tertiary"
                   />
 

@@ -1,6 +1,6 @@
 import type { ICoreServices } from '@/services/contracts/core';
 import { apiRequest, clearStoredAuth, setStoredAuth } from '@/services/api/httpClient';
-import type { AuthSession, UserProfile } from '@/types/domain';
+import type { AuthSession, SpaceItem, UserProfile } from '@/types/domain';
 
 /**
  * FastAPI 真实后端适配骨架（VITE_DATA_MODE=api 时启用）
@@ -93,6 +93,79 @@ export const coreApiService: ICoreServices = {
   meetings: {
     async listMeetings() {
       return apiRequest('/meetings');
+    },
+  },
+  space: {
+    async listItems() {
+      return apiRequest<SpaceItem[]>('/space/items');
+    },
+    async listTags() {
+      return apiRequest<string[]>('/space/tags');
+    },
+    async createTag(tag: string) {
+      const res = await apiRequest<{ tag: string }>('/space/tags', {
+        method: 'POST',
+        body: JSON.stringify({ tag }),
+      });
+      return res.tag;
+    },
+    async renameTag(oldTag: string, newTag: string) {
+      await apiRequest(`/space/tags/${encodeURIComponent(oldTag)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ tag: newTag }),
+      });
+    },
+    async deleteTag(tag: string) {
+      await apiRequest(`/space/tags/${encodeURIComponent(tag)}`, {
+        method: 'DELETE',
+      });
+    },
+    async createDocument({ title, content, tags }) {
+      return apiRequest<SpaceItem>('/space/documents', {
+        method: 'POST',
+        body: JSON.stringify({ title, content, tags: tags ?? [] }),
+      });
+    },
+    async uploadFile({ fileName, content, sizeBytes, tags }) {
+      const res = await apiRequest<{ item: SpaceItem; task_id: string }>('/space/upload', {
+        method: 'POST',
+        body: JSON.stringify({
+          file_name: fileName,
+          content,
+          size_bytes: sizeBytes,
+          tags: tags ?? [],
+        }),
+      });
+      return {
+        item: res.item,
+        taskId: res.task_id,
+        readyPromise: apiRequest<SpaceItem>(
+          `/space/tasks/${encodeURIComponent(res.task_id)}`,
+        ),
+      };
+    },
+    async updateDocument({ itemId, title, content }) {
+      return apiRequest<SpaceItem>(`/space/items/${encodeURIComponent(itemId)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ title, content }),
+      });
+    },
+    async renameItem(itemId, title) {
+      await apiRequest(`/space/items/${encodeURIComponent(itemId)}/rename`, {
+        method: 'PATCH',
+        body: JSON.stringify({ title }),
+      });
+    },
+    async updateItemTags(itemId, tags) {
+      await apiRequest(`/space/items/${encodeURIComponent(itemId)}/tags`, {
+        method: 'PATCH',
+        body: JSON.stringify({ tags }),
+      });
+    },
+    async deleteItem(itemId) {
+      await apiRequest(`/space/items/${encodeURIComponent(itemId)}`, {
+        method: 'DELETE',
+      });
     },
   },
 };

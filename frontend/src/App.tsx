@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { AiChatPage } from '@/features/ai-chat/AiChatPage';
 import { LoginPage } from '@/features/auth/LoginPage';
+import { SpacePage } from '@/features/space/SpacePage';
 import { useAuthStore } from '@/stores/useAuthStore';
 
 declare global {
@@ -54,6 +55,7 @@ export function App() {
             <Route element={<AppShell />}>
               <Route path="/" element={<Navigate to="/chat" replace />} />
               <Route path="/chat" element={<AiChatPage />} />
+              <Route path="/space" element={<SpacePage />} />
             </Route>
             <Route path="*" element={<Navigate to="/chat" replace />} />
           </Routes>

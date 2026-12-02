@@ -251,3 +251,28 @@ export interface AsyncTaskRecord {
   createdAt: string;
   completedAt?: string;
 }
+
+/** 团队空间（Space）统一事实条目模型：天然混排、无审核状态流，仅保留可见性边界与自由标签 */
+export type SpaceItemType = 'document' | 'meeting' | 'group_chat';
+export type SpaceSourceKind = 'manual' | 'upload' | 'external_auto';
+
+export interface SpaceItem {
+  id: string;
+  type: SpaceItemType;
+  title: string;
+  content: string;
+  /** 静默权限边界（后端按当前用户可见范围过滤，前端默认不按项目隔离展示） */
+  projectId: string;
+  /** 可见成员共同维护的自由标签 */
+  tags: string[];
+  sourceKind: SpaceSourceKind;
+  /** 贡献者或自动同步来源名称，例如「沈明远」「飞书群 · 自动写入」 */
+  authorName: string;
+  authorAvatarText: string;
+  authorAvatarColor: 'primary' | 'secondary' | 'success' | 'info' | 'discovery' | 'danger';
+  sourceDetail: string;
+  sizeLabel: string;
+  updatedAt: string;
+  updatedOrder: number;
+  ingestState: 'ready' | 'processing';
+}

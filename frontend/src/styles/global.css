@@ -70,3 +70,112 @@ body,
 ::-webkit-scrollbar-thumb:hover {
   background: var(--alpha-30);
 }
+
+/* Space 所见即所得文档编辑器排版（豆包 / ChatGPT Canvas 风格） */
+.se-wysiwyg .tiptap {
+  outline: none;
+  min-height: 56vh;
+  font-size: 15px;
+  line-height: 1.8;
+  color: var(--color-text);
+  caret-color: var(--color-text);
+}
+
+.se-wysiwyg .tiptap > *:first-child {
+  margin-top: 0;
+}
+
+.se-wysiwyg .tiptap p {
+  margin: 0.55em 0;
+}
+
+.se-wysiwyg .tiptap h1 {
+  font-size: 1.65rem;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  margin: 1.2em 0 0.5em;
+  color: var(--se-sidebar-title);
+}
+
+.se-wysiwyg .tiptap h2 {
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.38;
+  letter-spacing: -0.01em;
+  margin: 1.1em 0 0.45em;
+  color: var(--se-sidebar-title);
+}
+
+.se-wysiwyg .tiptap h3 {
+  font-size: 1.08rem;
+  font-weight: 600;
+  line-height: 1.45;
+  margin: 0.95em 0 0.35em;
+  color: var(--se-sidebar-title);
+}
+
+.se-wysiwyg .tiptap ul {
+  list-style-type: disc;
+  padding-left: 1.45rem;
+  margin: 0.5em 0;
+}
+
+.se-wysiwyg .tiptap ol {
+  list-style-type: decimal;
+  padding-left: 1.45rem;
+  margin: 0.5em 0;
+}
+
+.se-wysiwyg .tiptap li {
+  margin: 0.25em 0;
+}
+
+.se-wysiwyg .tiptap li p {
+  margin: 0.15em 0;
+}
+
+.se-wysiwyg .tiptap blockquote {
+  border-left: 3px solid var(--alpha-25);
+  padding-left: 0.95rem;
+  margin: 0.8em 0;
+  color: var(--color-text-secondary);
+}
+
+.se-wysiwyg .tiptap code {
+  background: var(--se-row-active);
+  border-radius: 5px;
+  padding: 0.12em 0.38em;
+  font-size: 0.88em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.se-wysiwyg .tiptap pre {
+  background: var(--se-card-bg);
+  border: 1px solid var(--se-divider);
+  border-radius: 10px;
+  padding: 0.9rem 1rem;
+  margin: 0.85em 0;
+  overflow-x: auto;
+}
+
+.se-wysiwyg .tiptap pre code {
+  background: transparent;
+  padding: 0;
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+.se-wysiwyg .tiptap hr {
+  border: none;
+  border-top: 1px solid var(--se-divider);
+  margin: 1.25rem 0;
+}
+
+.se-wysiwyg .tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--color-text-tertiary);
+  pointer-events: none;
+}

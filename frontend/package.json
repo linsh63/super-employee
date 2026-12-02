@@ -10,10 +10,17 @@
   },
   "dependencies": {
     "@openai/apps-sdk-ui": "^0.2.2",
+    "@tiptap/extension-placeholder": "^3.35.1",
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/react": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
+    "@types/turndown": "^5.0.6",
     "lucide-react": "^0.511.0",
+    "marked": "^18.4.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.6.0",
+    "turndown": "^7.2.5",
     "zustand": "^5.0.5"
   },
   "devDependencies": {

@@ -8,6 +8,7 @@ import type {
   MeetingItem,
   PendingDecision,
   ProjectSpace,
+  SpaceItem,
   UserProfile,
 } from '@/types/domain';
 
@@ -645,3 +646,247 @@ export const SEED_AUTOMATION_POLICY: AutomationMemoryPolicy = {
   digestFrequency: 'daily',
   enabledMemoryProjectIds: ['general', 'proj-xinghe', 'proj-jiguang'],
 };
+
+export const SEED_SPACE_TAGS: string[] = ['星河', '极光', '补贴规则', '协作规范', '周会'];
+
+export const SEED_SPACE_ITEMS: SpaceItem[] = [
+  {
+    id: 'grp-xinghe',
+    type: 'group_chat',
+    title: '星河会员策略群 · 12月2日讨论归档',
+    content: `# 星河会员策略群 · 讨论记录
+
+> 来源：飞书群聊自动同步 · 共 14 位成员参与
+
+---
+
+**14:10 · 沈明远**  
+大家同步一下，大促复盘完发现小额补贴审批太分散了，下周起星河单笔补贴超过 ¥500 就需要总监审批，原来 ¥1,000 的老标准准备调整。
+
+**14:12 · 林小鱼**  
+收到，我这边把客服侧和运营侧的常用问答先留意一下，等新口径落地同步更新。
+
+**14:15 · 陈知行**  
+另外黑卡生日礼遇券那边，昨天也聊到想取消满减叠加、统一换成 ¥200 无门槛券，下周例会再最后确认下。`,
+    projectId: 'proj-xinghe',
+    tags: ['星河', '补贴规则'],
+    sourceKind: 'external_auto',
+    authorName: '飞书群同步',
+    authorAvatarText: '飞',
+    authorAvatarColor: 'info',
+    sourceDetail: '外部群聊 · 自动写入',
+    sizeLabel: '6.4 KB',
+    updatedAt: '今天 14:15',
+    updatedOrder: 100,
+    ingestState: 'ready',
+  },
+  {
+    id: 'mtg-xh-pending',
+    type: 'meeting',
+    title: '星河 12 月会员权益与风控对齐会',
+    content: `# 星河 12 月会员权益与风控对齐会
+
+- **时间**：今天 10:30（42 分钟）
+- **参会人**：沈明远、林小鱼、运营策略组
+- **收录方式**：飞书妙记自动写入
+
+## 会议要点
+1. 复盘大促期间黑卡生日礼遇券核销毛利情况，讨论由「满减叠加」调整为「¥200 无门槛专属券」的方案。
+2. 客服与运营侧 QA 手册需在口径最终确定后同步更新。
+
+## 原始转写摘录
+- **[10:32 沈明远]** 各位，今天主要过两件事。第一是黑卡生日礼遇，之前允许和满减券叠加导致毛利偏低，下周一起倾向改为发一张 200 元无门槛专属券，不再叠加满减。
+- **[10:45 林小鱼]** 收到，那客服侧的 QA 文档也要一起同步，不然新人会按旧版答复。
+- **[10:48 沈明远]** 对，先把今天讨论的原文记下来，方便大家检索查证。`,
+    projectId: 'proj-xinghe',
+    tags: ['星河', '周会'],
+    sourceKind: 'external_auto',
+    authorName: '飞书妙记',
+    authorAvatarText: '妙',
+    authorAvatarColor: 'discovery',
+    sourceDetail: '外部会议 · 自动写入',
+    sizeLabel: '14.2 KB',
+    updatedAt: '今天 11:15',
+    updatedOrder: 95,
+    ingestState: 'ready',
+  },
+  {
+    id: 'doc-jg-growth',
+    type: 'document',
+    title: '极光双十二裂变投放规则.md',
+    content: `# 极光双十二裂变投放规则
+
+## 1. 邀请封顶机制
+单用户活动期间最多领取 **10 位** 新客邀请奖励，超额部分不计入返现池，风控侧已上线自动校验。
+
+## 2. 渠道预算分配
+- 信息流核心素材：占比 60%
+- 老带新裂变池：占比 30%
+- 备用机动预算：占比 10%（大促加急需提前 1 个工作日备案）`,
+    projectId: 'proj-jiguang',
+    tags: ['极光'],
+    sourceKind: 'manual',
+    authorName: '周叙白',
+    authorAvatarText: '周',
+    authorAvatarColor: 'secondary',
+    sourceDetail: '团队文档 · 手动创建',
+    sizeLabel: '8.1 KB',
+    updatedAt: '昨天 19:00',
+    updatedOrder: 90,
+    ingestState: 'ready',
+  },
+  {
+    id: 'grp-jiguang',
+    type: 'group_chat',
+    title: '极光增长活动群 · 12月1日讨论归档',
+    content: `# 极光增长活动群 · 讨论记录
+
+> 来源：企业微信群自动同步 · 共 11 位成员参与
+
+---
+
+**18:36 · 渠道运营-阿宁**  
+双十二拉新裂变邀请人数上限最后定的是 10 人还是 15 人？物料马上要提审。
+
+**18:40 · 周叙白**  
+双十二裂变邀请封顶奖励已确认 **10 人上限**，风控侧已经同步上线校验，物料按 10 人走。`,
+    projectId: 'proj-jiguang',
+    tags: ['极光'],
+    sourceKind: 'external_auto',
+    authorName: '微信群同步',
+    authorAvatarText: '微',
+    authorAvatarColor: 'success',
+    sourceDetail: '外部群聊 · 自动写入',
+    sizeLabel: '4.7 KB',
+    updatedAt: '昨天 18:40',
+    updatedOrder: 85,
+    ingestState: 'ready',
+  },
+  {
+    id: 'doc-gen-onboarding',
+    type: 'document',
+    title: '新员工协作与提单手册.md',
+    content: `# 新员工协作与提单手册
+
+## 1. 跨项目提单响应时效
+紧急需求须在 **12 小时内** 完成首次响应并指派明确接口人（常规需求保持 24 小时内响应）。
+
+## 2. 知识检索与协作建议
+- 团队文档、会议纪要与群聊记录会持续沉淀在 Space 中，默认按时间混排，欢迎给常用内容打上清晰标签。
+- 遇到不同时间点的口径差异时，可在 Chat 中直接提问核对各来源原文及时间。`,
+    projectId: 'general',
+    tags: ['协作规范'],
+    sourceKind: 'manual',
+    authorName: '沈明远',
+    authorAvatarText: '沈',
+    authorAvatarColor: 'danger',
+    sourceDetail: '团队文档 · 手动编辑',
+    sizeLabel: '11.8 KB',
+    updatedAt: '昨天 17:35',
+    updatedOrder: 80,
+    ingestState: 'ready',
+  },
+  {
+    id: 'grp-cross',
+    type: 'group_chat',
+    title: '跨项目联调群 · 12月1日讨论归档',
+    content: `# 跨项目联调群 · 讨论记录
+
+> 来源：飞书群聊自动同步 · 共 28 位成员参与
+
+---
+
+**10:52 · 林小鱼**  
+紧急提单接口人排班表这周更新了吗？下午有个联调单要发。
+
+**10:58 · 沈明远**  
+已更新，紧急跨组协防统一按 12 小时内首响执行，排班在协作手册里直接查。`,
+    projectId: 'general',
+    tags: ['协作规范'],
+    sourceKind: 'external_auto',
+    authorName: '飞书群同步',
+    authorAvatarText: '飞',
+    authorAvatarColor: 'info',
+    sourceDetail: '外部群聊 · 自动写入',
+    sizeLabel: '5.2 KB',
+    updatedAt: '昨天 11:05',
+    updatedOrder: 75,
+    ingestState: 'ready',
+  },
+  {
+    id: 'mtg-xh-q4',
+    type: 'meeting',
+    title: '11月星河会员策略双周会纪要',
+    content: `# 11月星河会员策略双周会纪要
+
+- **时间**：11月24日 15:00（55 分钟）
+- **参会人**：沈明远、产品组、风控组
+- **收录方式**：腾讯会议自动写入
+
+## 会议纪要
+复盘了 11 月星河会员复购率与补贴成本，明确月末前维持现行审批线，并同步跨项目紧急响应 SLA 升级至 12 小时。
+
+## 关键记录
+1. 单笔补贴 **¥1,000** 总监审批门槛继续沿用至本月末，下月复盘后再评估是否收紧。
+2. 紧急跨项目协防工单首响 SLA 统一由 24 小时缩短为 **12 小时**。
+3. 沈明远月底前拉齐 12 月补贴预算上限。`,
+    projectId: 'proj-xinghe',
+    tags: ['星河', '补贴规则', '周会'],
+    sourceKind: 'external_auto',
+    authorName: '腾讯会议',
+    authorAvatarText: '会',
+    authorAvatarColor: 'discovery',
+    sourceDetail: '外部会议 · 自动写入',
+    sizeLabel: '18.6 KB',
+    updatedAt: '11月24日',
+    updatedOrder: 70,
+    ingestState: 'ready',
+  },
+  {
+    id: 'doc-xh-subsidy',
+    type: 'document',
+    title: '星河会员补贴与审批规范.md',
+    content: `# 星河会员补贴与审批规范
+
+## 审批门槛
+第三条：单笔用户补贴金额超过 **¥1,000**（不含）时，须经业务总监线上审批后方可发放；¥1,000 及以下由项目组长直接审批通过。
+
+## 核心商户保底返佣
+- 月度 GMV 50万–200万：享 **4.5%** 保底返佣
+- 月度 GMV 200万以上：升级为 **6.0%**，次月 10 日前自动结算`,
+    projectId: 'proj-xinghe',
+    tags: ['星河', '补贴规则'],
+    sourceKind: 'upload',
+    authorName: '林小鱼',
+    authorAvatarText: '林',
+    authorAvatarColor: 'primary',
+    sourceDetail: '本地上传 · Markdown',
+    sizeLabel: '13.5 KB',
+    updatedAt: '11月18日',
+    updatedOrder: 65,
+    ingestState: 'ready',
+  },
+  {
+    id: 'doc-xh-vip',
+    type: 'document',
+    title: '星河黑卡权益手册.md',
+    content: `# 星河黑卡权益手册
+
+## 生日月礼遇
+黑卡会员生日当月可享 1 张专属礼遇券，支持与平台常规满减活动叠加使用。
+
+## 专属客服通道
+黑卡会员进线自动路由至高优队列，平均等待时长控制在 30 秒内。`,
+    projectId: 'proj-xinghe',
+    tags: ['星河'],
+    sourceKind: 'upload',
+    authorName: '林小鱼',
+    authorAvatarText: '林',
+    authorAvatarColor: 'primary',
+    sourceDetail: '本地上传 · Markdown',
+    sizeLabel: '9.4 KB',
+    updatedAt: '11月10日',
+    updatedOrder: 60,
+    ingestState: 'ready',
+  },
+];

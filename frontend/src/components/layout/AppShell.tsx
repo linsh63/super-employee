@@ -27,6 +27,40 @@ function HomeFilledIcon({ className }: { className?: string }) {
   );
 }
 
+/**
+ * Space 堆叠文档图标（未选中线条 / 选中实心填充，与 ChatGPT Space 窄栏图标一致）
+ */
+function SpaceOutlineIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M14.5 3.5H8.25A2.25 2.25 0 0 0 6 5.75v10.5A2.25 2.25 0 0 0 8.25 18.5h7.5A2.25 2.25 0 0 0 18 16.25V7.75L14.5 3.5Z" />
+      <path d="M14 3.75V7.5a.75.75 0 0 0 .75.75h3" />
+      <path d="M15.5 18.5v.25A2.25 2.25 0 0 1 13.25 21h-6A2.25 2.25 0 0 1 5 18.75V8.5" />
+    </svg>
+  );
+}
+
+function SpaceFilledIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M14.2 3H8.5A2.5 2.5 0 0 0 6 5.5v10.75a2.5 2.5 0 0 0 2.5 2.5h7.25a2.5 2.5 0 0 0 2.5-2.5V8.05a1.5 1.5 0 0 0-.44-1.06l-2.55-2.55A1.5 1.5 0 0 0 14.2 3Zm-.45 2.15 2.6 2.6h-1.85a.75.75 0 0 1-.75-.75V5.15Z" />
+      <path
+        opacity="0.55"
+        d="M4.5 8.25a.75.75 0 0 0-1.5 0v10.25A3.25 3.25 0 0 0 6.25 21.75h7.25a.75.75 0 0 0 0-1.5H6.25a1.75 1.75 0 0 1-1.75-1.75V8.25Z"
+      />
+    </svg>
+  );
+}
+
 export function AppShell() {
   const navigate = useNavigate();
   const { currentUser, demoUsers, switchDemoUser, openRoleInNewTab, logout } = useAuthStore();
@@ -82,6 +116,24 @@ export function AppShell() {
                   <HomeFilledIcon className="size-[18px]" />
                 ) : (
                   <Home className="size-[18px]" />
+                )
+              }
+            </NavLink>
+
+            <NavLink
+              to="/space"
+              title="团队空间 (Space)"
+              className="flex size-9 items-center justify-center rounded-[10px] transition-colors"
+              style={({ isActive }) => ({
+                backgroundColor: isActive ? 'var(--se-rail-active)' : 'transparent',
+                color: isActive ? 'var(--color-text)' : 'var(--color-text-secondary)',
+              })}
+            >
+              {({ isActive }) =>
+                isActive ? (
+                  <SpaceFilledIcon className="size-[18px]" />
+                ) : (
+                  <SpaceOutlineIcon className="size-[18px]" />
                 )
               }
             </NavLink>
