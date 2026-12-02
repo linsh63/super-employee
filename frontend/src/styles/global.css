@@ -1,41 +1,61 @@
 @import "tailwindcss";
-@import "./tokens.css";
+@import "@openai/apps-sdk-ui/css";
+@source "../../node_modules/@openai/apps-sdk-ui";
 
-@layer base {
-  * {
-    box-sizing: border-box;
-    border-color: var(--border-subtle);
-  }
-
-  html,
-  body,
-  #root {
-    height: 100%;
-    margin: 0;
-    padding: 0;
-    background-color: var(--bg-canvas);
-    color: var(--ink-primary);
-    font-family:
-      -apple-system,
-      BlinkMacSystemFont,
-      'SF Pro Text',
-      'Inter',
-      'PingFang SC',
-      'Hiragino Sans GB',
-      'Microsoft YaHei',
-      sans-serif;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-  }
+:root,
+[data-theme='dark'] {
+  /* 对齐截图：左窄栏与中间栏略亮于右侧深炭聊天画布 */
+  --se-rail-bg: #1a1b1e;
+  --se-sidebar-bg: #1e2023;
+  --se-canvas-bg: #161718;
+  --se-composer-bg: #26282b;
+  --se-user-bubble-bg: #1b477a;
+  --se-user-bubble-fg: #f4f8fd;
+  --se-row-active: #303236;
+  --se-row-hover: rgba(255, 255, 255, 0.06);
+  --se-rail-active: rgba(255, 255, 255, 0.13);
+  --se-divider: rgba(255, 255, 255, 0.08);
+  --se-sidebar-title: #ffffff;
+  --se-sidebar-item: #e6e7ea;
+  --se-card-bg: #1e2023;
+  --se-popover-card-bg: rgba(36, 38, 42, 0.94);
+  --se-popover-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --se-link-color: #62a4fa;
 }
 
-.tp-tabular {
-  font-variant-numeric: tabular-nums;
+[data-theme='light'] {
+  --se-rail-bg: #f0f1f3;
+  --se-sidebar-bg: #f7f7f8;
+  --se-canvas-bg: #ffffff;
+  --se-composer-bg: #f3f4f6;
+  --se-user-bubble-bg: #1b5ec9;
+  --se-user-bubble-fg: #ffffff;
+  --se-row-active: #e6e7eb;
+  --se-row-hover: rgba(13, 13, 13, 0.045);
+  --se-rail-active: rgba(13, 13, 13, 0.09);
+  --se-divider: rgba(13, 13, 13, 0.08);
+  --se-sidebar-title: #0d0d0d;
+  --se-sidebar-item: #1f2023;
+  --se-card-bg: #f7f7f8;
+  --se-popover-card-bg: rgba(255, 255, 255, 0.96);
+  --se-popover-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
+  --se-link-color: #1962d1;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--se-canvas-bg);
+  color: var(--color-text);
+  overflow: hidden;
 }
 
 ::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -43,28 +63,10 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(134, 136, 146, 0.25);
+  background: var(--alpha-20);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(134, 136, 146, 0.45);
-}
-
-@keyframes seCitationPulse {
-  0% {
-    box-shadow: 0 0 0 2px var(--highlight-ring);
-    background-color: var(--highlight-bg);
-  }
-  75% {
-    box-shadow: 0 0 0 2px var(--highlight-ring);
-    background-color: var(--highlight-bg);
-  }
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-  }
-}
-
-.tp-highlight-arrival {
-  animation: seCitationPulse 2.2s ease-out;
+  background: var(--alpha-30);
 }

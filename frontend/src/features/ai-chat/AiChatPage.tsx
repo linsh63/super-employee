@@ -1,325 +1,1036 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { Plus, Search, Lock, ArrowUp, MessageSquareText } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Button } from '@openai/apps-sdk-ui/components/Button';
+import {
+  ArrowRotateCcw,
+  ArrowUp,
+  Chat,
+  Check,
+  ChevronRight,
+  CloseBold,
+  ComposeEditSquare,
+  Copy,
+  DotsHorizontal,
+  EditPencil,
+  FileDocument,
+  Search,
+  SidebarRight,
+  ThumbDown,
+  ThumbDownFilled,
+  ThumbUp,
+  ThumbUpFilled,
+  Trash,
+  Video,
+} from '@openai/apps-sdk-ui/components/Icon';
+import { Markdown } from '@openai/apps-sdk-ui/components/Markdown';
+import { Menu } from '@openai/apps-sdk-ui/components/Menu';
+import { ShimmerText } from '@openai/apps-sdk-ui/components/ShimmerText';
 import { useAuthStore } from '@/stores/useAuthStore';
-import { services } from '@/services/registry';
-import { BrandMark } from '@/components/common/BrandMark';
-import { AnswerStatusBadge } from '@/components/common/AnswerStatusBadge';
-import { CitationStrip } from '@/components/citation/CitationStrip';
-import type { AiSession } from '@/types/domain';
+import { useChatStore } from '@/stores/useChatStore';
+import { useLayoutStore } from '@/stores/useLayoutStore';
+import type { EvidenceCitation } from '@/types/domain';
 
-function renderRichLines(text: string) {
-  return text.split('\n').map((line, index) => {
-    const parts = line.split(/(\*\*.*?\*\*)/g);
-    return (
-      <p key={index} className={index > 0 ? 'mt-2' : ''}>
-        {parts.map((part, i) =>
-          part.startsWith('**') && part.endsWith('**') ? (
-            <strong key={i} style={{ color: 'var(--ink-primary)' }} className="font-semibold">
-              {part.slice(2, -2)}
-            </strong>
-          ) : (
-            <span key={i}>{part}</span>
-          ),
-        )}
-      </p>
-    );
-  });
+function SourceTypeIcon({
+  type,
+  className = 'size-[14px]',
+}: {
+  type: EvidenceCitation['targetType'];
+  className?: string;
+}) {
+  if (type === 'group_message') return <Chat className={className} />;
+  if (type === 'meeting') return <Video className={className} />;
+  return <FileDocument className={className} />;
 }
 
 export function AiChatPage() {
   const currentUser = useAuthStore((s) => s.currentUser);
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [sessions, setSessions] = useState<AiSession[]>([]);
-  const [prompts, setPrompts] = useState<Array<{ id: string; tag: string; prompt: string }>>([]);
-  const [selectedId, setSelectedId] = useState<string | null>('session-showcase-states');
-  const [query, setQuery] = useState('');
-  const [draft, setDraft] = useState('');
+  const {
+    sessions,
+    activeSessionId,
+    loadSessions,
+    selectSession,
+    startNewChat,
+    renameSession,
+    deleteSession,
+    sendMessage,
+  } = useChatStore();
+  const {
+    tier,
+    isNarrow,
+    desktopSidebarOpen,
+    mobileDrawerOpen,
+    sidebarWidth,
+    sourcesPanelOpen,
+    closeMobileDrawer,
+    setSidebarWidth,
+    resetSidebarWidth,
+    toggleSourcesPanel,
+    openSourcesPanel,
+    closeSourcesPanel,
+  } = useLayoutStore();
 
-  const paramSession = searchParams.get('session');
-  const isNewMode = searchParams.get('new') === '1';
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [draft, setDraft] = useState('');
+  const [expandedThoughts, setExpandedThoughts] = useState<Record<string, boolean>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [feedbackMap, setFeedbackMap] = useState<Record<string, 'up' | 'down' | null>>({});
+  const [selectedCitationId, setSelectedCitationId] = useState<string | null>(null);
+  const [openSessionMenuId, setOpenSessionMenuId] = useState<string | null>(null);
+  const [renamingSessionId, setRenamingSessionId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [deletingSession, setDeletingSession] = useState<{ id: string; title: string } | null>(
+    null,
+  );
+  const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const sourcesOverlayRef = useRef<HTMLDivElement>(null);
+  const sourcesToggleBtnRef = useRef<HTMLButtonElement>(null);
+  const renameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!currentUser) return;
-    let active = true;
-    Promise.all([
-      services.core.chat.listSessions(currentUser.id),
-      services.core.chat.listOnboardingPrompts(currentUser.id),
-    ]).then(([sessionList, promptList]) => {
-      if (!active) return;
-      setSessions(sessionList);
-      setPrompts(promptList);
-      setSelectedId((prev) => {
-        if (isNewMode) return null;
-        if (paramSession && sessionList.some((s) => s.id === paramSession)) {
-          return paramSession;
-        }
-        if (prev && sessionList.some((s) => s.id === prev)) {
-          return prev;
-        }
-        return sessionList[0]?.id ?? null;
-      });
-    });
-    return () => {
-      active = false;
-    };
-  }, [currentUser, paramSession, isNewMode]);
+    if (currentUser) {
+      void loadSessions(currentUser.id);
+    }
+  }, [currentUser, loadSessions]);
 
   const filteredSessions = useMemo(() => {
-    const keyword = query.trim().toLowerCase();
+    const keyword = searchQuery.trim().toLowerCase();
     if (!keyword) return sessions;
-    return sessions.filter((s) => s.title.toLowerCase().includes(keyword));
-  }, [sessions, query]);
+    return sessions.filter(
+      (s) =>
+        s.title.toLowerCase().includes(keyword) ||
+        s.messages.some((m) => m.content.toLowerCase().includes(keyword)),
+    );
+  }, [sessions, searchQuery]);
 
   const activeSession = useMemo(
-    () => sessions.find((s) => s.id === selectedId) ?? null,
-    [sessions, selectedId],
+    () => sessions.find((s) => s.id === activeSessionId) ?? null,
+    [sessions, activeSessionId],
   );
 
-  const handleSelectSession = (id: string | null) => {
-    setSelectedId(id);
-    if (id) {
-      setSearchParams({ session: id }, { replace: true });
-    } else {
-      setSearchParams({ new: '1' }, { replace: true });
+  // 汇总当前会话的所有引用来源（按 id 去重）
+  const sessionCitations = useMemo(() => {
+    if (!activeSession) return [];
+    const map = new Map<string, EvidenceCitation>();
+    for (const msg of activeSession.messages) {
+      for (const cit of msg.citations ?? []) {
+        if (!map.has(cit.id)) {
+          map.set(cit.id, cit);
+        }
+      }
+    }
+    return Array.from(map.values());
+  }, [activeSession]);
+
+  // 切换会话时重置聚焦引用
+  useEffect(() => {
+    setSelectedCitationId(null);
+  }, [activeSessionId]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [activeSession?.id, activeSession?.messages.length]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [draft]);
+
+  const sidebarDocked = !isNarrow && desktopSidebarOpen;
+  const showOverlayDrawer = isNarrow && mobileDrawerOpen;
+  const showCollapsedActionsInHeader = !sidebarDocked;
+
+  const sourcesDocked = Boolean(activeSession) && tier === 'wide' && sourcesPanelOpen;
+  const sourcesOverlay = Boolean(activeSession) && tier !== 'wide' && sourcesPanelOpen;
+
+  // 中/窄屏悬浮 Sources 卡：点击卡片外部或按 Esc 轻快收起（不加暗色遮罩）
+  useEffect(() => {
+    if (!sourcesOverlay) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        sourcesOverlayRef.current?.contains(target) ||
+        sourcesToggleBtnRef.current?.contains(target) ||
+        (target instanceof Element && target.closest('[data-citation-link="true"]'))
+      ) {
+        return;
+      }
+      closeSourcesPanel();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeSourcesPanel();
+    };
+    window.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [sourcesOverlay, closeSourcesPanel]);
+
+  useEffect(() => {
+    if (!deletingSession) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDeletingSession(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deletingSession]);
+
+  const handleSend = () => {
+    const text = draft.trim();
+    if (!text || !currentUser) return;
+    setDraft('');
+    void sendMessage(currentUser.id, text);
+  };
+
+  const handleCopy = (id: string, text: string) => {
+    void navigator.clipboard?.writeText(text);
+    setCopiedId(id);
+    window.setTimeout(() => {
+      setCopiedId((prev) => (prev === id ? null : prev));
+    }, 1500);
+  };
+
+  const toggleFeedback = (id: string, type: 'up' | 'down') => {
+    setFeedbackMap((prev) => ({
+      ...prev,
+      [id]: prev[id] === type ? null : type,
+    }));
+  };
+
+  const handleInspectCitation = (citationId: string) => {
+    setSelectedCitationId(citationId);
+    openSourcesPanel();
+  };
+
+  const beginRename = (sessionId: string, currentTitle: string) => {
+    setRenamingSessionId(sessionId);
+    setRenameDraft(currentTitle);
+    window.setTimeout(() => {
+      renameInputRef.current?.focus();
+      renameInputRef.current?.select();
+    }, 30);
+  };
+
+  const commitRename = () => {
+    if (!renamingSessionId) return;
+    const id = renamingSessionId;
+    const next = renameDraft.trim();
+    setRenamingSessionId(null);
+    if (next) {
+      void renameSession(id, next);
     }
   };
 
-  return (
-    <div className="flex h-full w-full overflow-hidden">
-      {/* 第二栏：历史会话列表 */}
-      <section
-        style={{
-          backgroundColor: 'var(--bg-panel)',
-          borderColor: 'var(--border-subtle)',
-        }}
-        className="flex w-[264px] shrink-0 flex-col border-r"
-      >
-        <div className="flex items-center justify-between px-3.5 pt-3.5 pb-2.5">
-          <h2 className="text-[14px] font-semibold tracking-tight" style={{ color: 'var(--ink-primary)' }}>
-            AI 会话
-          </h2>
-          <button
-            type="button"
-            onClick={() => handleSelectSession(null)}
-            style={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-default)',
-              color: 'var(--ink-primary)',
-            }}
-            className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-medium transition-colors hover:bg-[var(--bg-hover)] cursor-pointer"
-          >
-            <Plus className="h-3.5 w-3.5" strokeWidth={1.8} />
-            新建
-          </button>
-        </div>
+  const startSidebarResize = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = sidebarWidth;
+    setIsResizingSidebar(true);
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
 
-        <div className="px-3 pb-2.5">
-          <div
-            style={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-subtle)',
-            }}
-            className="flex items-center gap-2 rounded-lg border px-2.5 py-1.5"
-          >
-            <Search className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ink-muted)' }} strokeWidth={1.7} />
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      setSidebarWidth(startWidth + (moveEvent.clientX - startX));
+    };
+
+    const onMouseUp = () => {
+      setIsResizingSidebar(false);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+    };
+
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  };
+
+  const sidebarContent = (
+    <div
+      style={{
+        width: sidebarDocked ? sidebarWidth : 248,
+        backgroundColor: 'var(--se-sidebar-bg)',
+        borderColor: 'var(--se-divider)',
+      }}
+      className="relative flex h-full shrink-0 flex-col border-r select-none"
+    >
+      {/* 抬头行：常态显示 SuperE + 搜索图标；点击后原地替换为融合搜索栏 */}
+      <div className="flex h-12 shrink-0 items-center justify-between px-4">
+        {searchOpen ? (
+          <div className="flex w-full items-center gap-2">
+            <Search className="size-[15px] shrink-0 text-tertiary" />
             <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="搜索会话…"
-              className="w-full bg-transparent text-xs outline-none placeholder:text-[var(--ink-muted)]"
+              autoFocus
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setSearchOpen(false);
+                  setSearchQuery('');
+                }
+              }}
+              placeholder="Search chats"
+              className="min-w-0 flex-1 bg-transparent text-[14px] text-primary outline-none placeholder:text-tertiary"
             />
+            <Button
+              variant="ghost"
+              color="secondary"
+              size="xs"
+              uniform
+              pill={false}
+              aria-label="关闭搜索"
+              onClick={() => {
+                setSearchOpen(false);
+                setSearchQuery('');
+              }}
+              className="-mr-1 rounded-md text-secondary hover:text-primary"
+            >
+              <CloseBold className="size-[13px]" />
+            </Button>
           </div>
-        </div>
+        ) : (
+          <>
+            <span
+              style={{ color: 'var(--se-sidebar-title)' }}
+              className="text-[18px] font-semibold tracking-tight"
+            >
+              SuperE
+            </span>
+            <Button
+              variant="ghost"
+              color="secondary"
+              size="sm"
+              uniform
+              pill={false}
+              aria-label="搜索会话"
+              onClick={() => setSearchOpen(true)}
+              className="-mr-1 rounded-lg text-secondary hover:text-primary"
+            >
+              <Search className="size-[16px]" />
+            </Button>
+          </>
+        )}
+      </div>
 
-        <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
-          {filteredSessions.map((session) => {
-            const isSelected = session.id === selectedId;
+      {/* New chat 按钮 */}
+      <div className="px-2 pt-0.5">
+        <button
+          type="button"
+          onClick={() => {
+            startNewChat();
+            closeMobileDrawer();
+          }}
+          style={{ color: 'var(--se-sidebar-item)' }}
+          className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+        >
+          <ComposeEditSquare className="size-[17px] shrink-0 text-secondary" />
+          <span>New chat</span>
+        </button>
+      </div>
+
+      {/* Chats 分组标题 */}
+      <div className="mt-5 mb-1.5 px-4 text-[12px] font-medium text-tertiary">Chats</div>
+
+      {/* 历史会话列表 */}
+      <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
+        {filteredSessions.length === 0 ? (
+          <div className="px-2.5 py-6 text-center text-[12.5px] text-tertiary">
+            未找到匹配会话
+          </div>
+        ) : (
+          filteredSessions.map((session) => {
+            const isSelected = session.id === activeSessionId;
+            const isMenuOpen = openSessionMenuId === session.id;
+            const isRenaming = renamingSessionId === session.id;
+
+            if (isRenaming) {
+              return (
+                <div
+                  key={session.id}
+                  style={{ backgroundColor: 'var(--se-row-active)' }}
+                  className="flex h-9 items-center rounded-[10px] px-2.5"
+                >
+                  <input
+                    ref={renameInputRef}
+                    value={renameDraft}
+                    onChange={(e) => setRenameDraft(e.target.value)}
+                    onBlur={commitRename}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        commitRename();
+                      } else if (e.key === 'Escape') {
+                        setRenamingSessionId(null);
+                      }
+                    }}
+                    className="w-full bg-transparent text-[14px] text-primary outline-none"
+                  />
+                </div>
+              );
+            }
+
             return (
-              <button
+              <div
                 key={session.id}
-                type="button"
-                onClick={() => handleSelectSession(session.id)}
                 style={{
-                  backgroundColor: isSelected ? 'var(--bg-elevated)' : 'transparent',
-                  borderColor: isSelected ? 'var(--border-subtle)' : 'transparent',
+                  backgroundColor: isSelected || isMenuOpen ? 'var(--se-row-active)' : undefined,
+                  color: isSelected ? 'var(--se-sidebar-title)' : 'var(--se-sidebar-item)',
                 }}
-                className="w-full rounded-lg border px-2.5 py-2 text-left transition-colors hover:bg-[var(--bg-hover)] cursor-pointer"
+                className="group relative flex h-9 w-full items-center rounded-[10px] transition-colors hover:bg-[var(--se-row-hover)]"
               >
-                <div className="flex items-center gap-1.5">
-                  {session.category === 'private_delivery' ? (
-                    <Lock className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ink-muted)' }} strokeWidth={1.7} />
-                  ) : (
-                    <MessageSquareText
-                      className="h-3.5 w-3.5 shrink-0"
-                      style={{ color: isSelected ? 'var(--accent-ink)' : 'var(--ink-muted)' }}
-                      strokeWidth={1.7}
-                    />
-                  )}
-                  <span
-                    style={{ color: 'var(--ink-primary)' }}
-                    className="truncate text-[13px] font-medium"
+                <button
+                  type="button"
+                  onClick={() => {
+                    selectSession(session.id);
+                    closeMobileDrawer();
+                  }}
+                  className="flex h-full min-w-0 flex-1 items-center pl-2.5 pr-1 text-left text-[14px] cursor-pointer"
+                >
+                  <span className="truncate">{session.title}</span>
+                </button>
+
+                <div
+                  className={`mr-1 shrink-0 transition-opacity ${
+                    isMenuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                  }`}
+                >
+                  <Menu
+                    onOpen={() => setOpenSessionMenuId(session.id)}
+                    onClose={() =>
+                      setOpenSessionMenuId((prev) => (prev === session.id ? null : prev))
+                    }
                   >
-                    {session.title}
+                    <Menu.Trigger>
+                      <button
+                        type="button"
+                        aria-label="会话更多操作"
+                        onClick={(e) => e.stopPropagation()}
+                        className="flex size-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer outline-none"
+                      >
+                        <DotsHorizontal className="size-[15px]" />
+                      </button>
+                    </Menu.Trigger>
+                    <Menu.Content
+                      side="right"
+                      align="start"
+                      sideOffset={6}
+                      width={124}
+                      minWidth={124}
+                    >
+                      <Menu.Item onSelect={() => beginRename(session.id, session.title)}>
+                        <div className="flex items-center gap-2 text-[13px]">
+                          <EditPencil className="size-4 text-secondary" />
+                          <span>Rename</span>
+                        </div>
+                      </Menu.Item>
+                      <Menu.Item
+                        onSelect={() =>
+                          setDeletingSession({ id: session.id, title: session.title })
+                        }
+                      >
+                        <div className="flex items-center gap-2 text-[13px] text-danger">
+                          <Trash className="size-4 text-danger" />
+                          <span>Delete</span>
+                        </div>
+                      </Menu.Item>
+                    </Menu.Content>
+                  </Menu>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+
+  const sourcesCard = (
+    <aside
+      style={{
+        backgroundColor: sourcesOverlay ? 'var(--se-popover-card-bg)' : 'var(--se-card-bg)',
+        borderColor: 'var(--se-divider)',
+        boxShadow: sourcesOverlay ? 'var(--se-popover-shadow)' : undefined,
+        backdropFilter: sourcesOverlay ? 'blur(14px)' : undefined,
+      }}
+      className="flex max-h-[calc(100vh-96px)] w-[272px] shrink-0 flex-col rounded-[16px] border p-3.5"
+    >
+      <div className="mb-2.5 flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <span className="text-[13px] font-medium text-primary">Sources</span>
+          {sessionCitations.length > 0 && (
+            <span className="text-[12px] text-tertiary">{sessionCitations.length}</span>
+          )}
+        </div>
+        {sourcesOverlay && (
+          <Button
+            variant="ghost"
+            color="secondary"
+            size="xs"
+            uniform
+            pill={false}
+            aria-label="关闭来源面板"
+            onClick={closeSourcesPanel}
+            className="rounded-md text-secondary hover:text-primary"
+          >
+            <CloseBold className="size-[12px]" />
+          </Button>
+        )}
+      </div>
+
+      {sessionCitations.length === 0 ? (
+        <div className="py-4 text-[12.5px] leading-[1.6] text-tertiary">
+          当前会话暂无引用来源。回答命中文档、群聊或会议依据后，将自动列出并支持查看原文片段。
+        </div>
+      ) : (
+        <div className="flex-1 space-y-1.5 overflow-y-auto pr-0.5">
+          {sessionCitations.map((cit) => {
+            const isExpanded = selectedCitationId === cit.id;
+            return (
+              <div
+                key={cit.id}
+                style={{
+                  backgroundColor: isExpanded ? 'var(--se-row-active)' : 'transparent',
+                  borderColor: isExpanded ? 'var(--se-divider)' : 'transparent',
+                }}
+                className="rounded-[10px] border transition-colors hover:bg-[var(--se-row-hover)]"
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedCitationId((prev) => (prev === cit.id ? null : cit.id))
+                  }
+                  className="flex w-full items-center gap-2 px-2.5 py-2 text-left cursor-pointer"
+                >
+                  <span className="shrink-0 text-secondary">
+                    <SourceTypeIcon type={cit.targetType} className="size-[15px]" />
                   </span>
-                </div>
-                <div className="mt-1 flex items-center justify-between pl-5 text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-                  <span className="truncate">{session.projectLabel ?? '全项目'}</span>
-                  <span className="tp-tabular shrink-0">{session.updatedAt}</span>
-                </div>
-              </button>
+                  <span className="min-w-0 flex-1 truncate text-[13px] text-primary">
+                    {cit.sourceTitle}
+                  </span>
+                  <ChevronRight
+                    className={`size-3.5 shrink-0 text-tertiary transition-transform ${
+                      isExpanded ? 'rotate-90' : ''
+                    }`}
+                  />
+                </button>
+
+                {isExpanded && (
+                  <div
+                    style={{ borderColor: 'var(--se-divider)' }}
+                    className="border-t px-2.5 pt-2 pb-2.5"
+                  >
+                    {(cit.projectName || cit.docVersion) && (
+                      <div className="mb-1.5 text-[11px] text-tertiary">
+                        {[cit.projectName, cit.docVersion].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
+                    <p className="text-[12.5px] leading-[1.6] text-secondary">{cit.snippet}</p>
+                  </div>
+                )}
+              </div>
             );
           })}
         </div>
-      </section>
+      )}
+    </aside>
+  );
 
-      {/* 第三栏：极简现代对话主画布 */}
-      <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {activeSession ? (
-          <>
-            <header
-              style={{ borderColor: 'var(--border-subtle)' }}
-              className="flex h-[52px] shrink-0 items-center justify-between border-b px-6"
+  return (
+    <div className="relative flex h-full w-full overflow-hidden">
+      {/* 宽/中屏停靠侧边栏 + 右侧拖拽调宽手柄 */}
+      {sidebarDocked && (
+        <div className="relative flex h-full shrink-0">
+          {sidebarContent}
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="拖拽调整侧边栏宽度（双击恢复默认）"
+            title="拖拽调整宽度，双击重置"
+            onMouseDown={startSidebarResize}
+            onDoubleClick={resetSidebarWidth}
+            className="group absolute top-0 -right-[3px] bottom-0 z-20 flex w-[7px] cursor-col-resize items-stretch justify-center"
+          >
+            <span
+              style={{
+                backgroundColor: isResizingSidebar ? 'var(--alpha-30)' : undefined,
+              }}
+              className="w-[2px] transition-colors group-hover:bg-[var(--alpha-25)]"
+            />
+          </div>
+        </div>
+      )}
+
+      {/* 窄屏/高倍放大时的左侧抽屉 */}
+      {showOverlayDrawer && (
+        <div className="absolute inset-0 z-40 flex">
+          {sidebarContent}
+          <div
+            className="flex-1 bg-black/45"
+            onClick={closeMobileDrawer}
+            aria-hidden="true"
+          />
+        </div>
+      )}
+
+      {/* 右侧主区 */}
+      <section
+        style={{ backgroundColor: 'var(--se-canvas-bg)' }}
+        className="relative flex min-w-0 flex-1 flex-col overflow-hidden"
+      >
+        {/* 顶栏 */}
+        <header className="flex h-12 shrink-0 items-center justify-between gap-3 px-4">
+          <div className="flex min-w-0 items-center gap-2">
+            {showCollapsedActionsInHeader && (
+              <Button
+                variant="ghost"
+                color="secondary"
+                size="sm"
+                uniform
+                pill={false}
+                aria-label="新建会话"
+                onClick={startNewChat}
+                className="rounded-lg text-secondary hover:text-primary"
+              >
+                <ComposeEditSquare className="size-[17px]" />
+              </Button>
+            )}
+            {activeSession && (
+              <h1 className="truncate text-[14px] font-medium text-primary">
+                {activeSession.title}
+              </h1>
+            )}
+          </div>
+
+          {activeSession && (
+            <Button
+              ref={sourcesToggleBtnRef}
+              variant="ghost"
+              color="secondary"
+              size="sm"
+              uniform
+              pill={false}
+              aria-label="切换引用来源面板"
+              title="Sources"
+              onClick={toggleSourcesPanel}
+              style={{
+                backgroundColor: sourcesPanelOpen ? 'var(--se-row-active)' : undefined,
+              }}
+              className="rounded-lg text-secondary hover:text-primary"
             >
-              <div className="flex min-w-0 items-center gap-2.5">
-                <h1 className="truncate text-[14px] font-semibold tracking-tight" style={{ color: 'var(--ink-primary)' }}>
-                  {activeSession.title}
-                </h1>
-                {activeSession.category === 'private_delivery' && (
-                  <AnswerStatusBadge status="private_delivery" />
-                )}
-              </div>
-              <span className="shrink-0 text-[11.5px]" style={{ color: 'var(--ink-muted)' }}>
-                Super Employee
-              </span>
-            </header>
+              <SidebarRight className="size-[17px]" />
+            </Button>
+          )}
+        </header>
 
-            <div className="flex-1 overflow-y-auto px-6 py-7">
-              <div className="mx-auto flex max-w-[740px] flex-col gap-7">
-                {activeSession.messages.map((msg) =>
-                  msg.role === 'user' ? (
-                    <div key={msg.id} className="flex flex-col items-end gap-1.5">
-                      {msg.originTag && (
-                        <span
-                          style={{
-                            borderColor: 'var(--border-default)',
-                            color: 'var(--ink-muted)',
-                          }}
-                          className="rounded-md border px-2 py-0.5 text-[11px]"
-                        >
-                          {msg.originTag}
-                        </span>
-                      )}
-                      <div
-                        style={{
-                          backgroundColor: 'var(--bg-subtle)',
-                          color: 'var(--ink-primary)',
-                        }}
-                        className="max-w-[82%] rounded-xl px-4 py-2.5 text-[14px] leading-relaxed"
-                      >
-                        {msg.content}
+        {/* 主体内容行：聊天列在左侧 flex-1 居中，宽屏时 Sources 始终靠最右侧停靠 */}
+        <div className="relative flex min-h-0 flex-1 overflow-hidden">
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            {activeSession ? (
+              <>
+              <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 pt-2 pb-6 sm:px-6">
+                <div className="mx-auto flex w-full max-w-[700px] flex-col gap-6">
+                  {activeSession.messages.map((msg) => {
+                    const feedback = feedbackMap[msg.id] ?? null;
+                    return (
+                      <div key={msg.id}>
+                        {msg.dateGroupLabel && (
+                          <div className="my-3 text-center text-[12px] text-tertiary">
+                            {msg.dateGroupLabel}
+                          </div>
+                        )}
+
+                        {msg.role === 'user' ? (
+                          <div className="flex flex-col items-end gap-1">
+                            {msg.originTag && (
+                              <span className="pr-1 text-[11px] text-tertiary">
+                                {msg.originTag}
+                              </span>
+                            )}
+                            <div
+                              style={{
+                                backgroundColor: 'var(--se-user-bubble-bg)',
+                                color: 'var(--se-user-bubble-fg)',
+                              }}
+                              className="max-w-[82%] rounded-[20px] px-4 py-2.5 text-[14.5px] leading-[1.55] break-words"
+                            >
+                              {msg.content}
+                            </div>
+                            <div className="mt-0.5 flex items-center gap-1 pr-1 text-[12px] text-tertiary">
+                              <span>{msg.createdAt}</span>
+                              <Button
+                                variant="ghost"
+                                color="secondary"
+                                size="xs"
+                                uniform
+                                pill={false}
+                                aria-label="复制消息"
+                                onClick={() => handleCopy(msg.id, msg.content)}
+                                className="rounded-md text-tertiary hover:text-primary"
+                              >
+                                {copiedId === msg.id ? (
+                                  <Check className="size-[14px]" />
+                                ) : (
+                                  <Copy className="size-[14px]" />
+                                )}
+                              </Button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col items-start gap-2">
+                            {msg.isPending ? (
+                              <ShimmerText as="span" className="text-[13px] text-secondary">
+                                Thinking…
+                              </ShimmerText>
+                            ) : (
+                              <>
+                                {msg.workedDuration && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedThoughts((prev) => ({
+                                        ...prev,
+                                        [msg.id]: !prev[msg.id],
+                                      }))
+                                    }
+                                    className="inline-flex items-center gap-1 text-[13px] text-tertiary transition-colors hover:text-secondary cursor-pointer"
+                                  >
+                                    <span>{msg.workedDuration}</span>
+                                    <ChevronRight
+                                      className={`size-3.5 transition-transform ${
+                                        expandedThoughts[msg.id] ? 'rotate-90' : ''
+                                      }`}
+                                    />
+                                  </button>
+                                )}
+
+                                {expandedThoughts[msg.id] && msg.thoughtSummary && (
+                                  <div
+                                    style={{ borderColor: 'var(--se-divider)' }}
+                                    className="border-l-2 pl-3 text-[12.5px] leading-relaxed text-secondary"
+                                  >
+                                    {msg.thoughtSummary}
+                                  </div>
+                                )}
+
+                                <div className="w-full text-[15px] leading-[1.7] text-primary">
+                                  <Markdown>{msg.content}</Markdown>
+                                </div>
+
+                                {/* 内联蓝色引用链接（贴近原版截图样式，点击展开右侧 Sources 原文片段） */}
+                                {msg.citations && msg.citations.length > 0 && (
+                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px]">
+                                    {msg.citations.map((cit, idx) => (
+                                      <span key={cit.id} className="inline-flex items-center gap-2">
+                                        {idx > 0 && <span className="text-tertiary">·</span>}
+                                        <button
+                                          type="button"
+                                          data-citation-link="true"
+                                          onClick={() => handleInspectCitation(cit.id)}
+                                          style={{ color: 'var(--se-link-color)' }}
+                                          className="inline-flex items-center gap-1 hover:underline cursor-pointer"
+                                        >
+                                          <SourceTypeIcon
+                                            type={cit.targetType}
+                                            className="size-[14px] shrink-0"
+                                          />
+                                          <span>{cit.sourceTitle}</span>
+                                        </button>
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {/* 回答底部操作行：复制、赞、踩、更多 + 时间 */}
+                                <div className="mt-0.5 flex items-center gap-0.5 text-tertiary">
+                                  <Button
+                                    variant="ghost"
+                                    color="secondary"
+                                    size="xs"
+                                    uniform
+                                    pill={false}
+                                    aria-label="复制"
+                                    onClick={() => handleCopy(msg.id, msg.content)}
+                                    className="rounded-md text-tertiary hover:text-primary"
+                                  >
+                                    {copiedId === msg.id ? (
+                                      <Check className="size-[15px]" />
+                                    ) : (
+                                      <Copy className="size-[15px]" />
+                                    )}
+                                  </Button>
+
+                                  <Button
+                                    variant="ghost"
+                                    color="secondary"
+                                    size="xs"
+                                    uniform
+                                    pill={false}
+                                    aria-label="赞"
+                                    onClick={() => toggleFeedback(msg.id, 'up')}
+                                    className="rounded-md text-tertiary hover:text-primary"
+                                  >
+                                    {feedback === 'up' ? (
+                                      <ThumbUpFilled className="size-[15px] text-primary" />
+                                    ) : (
+                                      <ThumbUp className="size-[15px]" />
+                                    )}
+                                  </Button>
+
+                                  <Button
+                                    variant="ghost"
+                                    color="secondary"
+                                    size="xs"
+                                    uniform
+                                    pill={false}
+                                    aria-label="踩"
+                                    onClick={() => toggleFeedback(msg.id, 'down')}
+                                    className="rounded-md text-tertiary hover:text-primary"
+                                  >
+                                    {feedback === 'down' ? (
+                                      <ThumbDownFilled className="size-[15px] text-primary" />
+                                    ) : (
+                                      <ThumbDown className="size-[15px]" />
+                                    )}
+                                  </Button>
+
+                                  <Menu>
+                                    <Menu.Trigger>
+                                      <Button
+                                        variant="ghost"
+                                        color="secondary"
+                                        size="xs"
+                                        uniform
+                                        pill={false}
+                                        aria-label="更多操作"
+                                        className="rounded-md text-tertiary hover:text-primary"
+                                      >
+                                        <DotsHorizontal className="size-[15px]" />
+                                      </Button>
+                                    </Menu.Trigger>
+                                    <Menu.Content
+                                      align="start"
+                                      sideOffset={6}
+                                      width={148}
+                                      minWidth={148}
+                                    >
+                                      <Menu.Item onSelect={() => handleCopy(msg.id, msg.content)}>
+                                        <div className="flex items-center gap-2 text-xs">
+                                          <Copy className="size-3.5" />
+                                          <span>复制 Markdown</span>
+                                        </div>
+                                      </Menu.Item>
+                                      <Menu.Item
+                                        onSelect={() => {
+                                          if (!currentUser) return;
+                                          const lastUserMsg = [...activeSession.messages]
+                                            .reverse()
+                                            .find((m) => m.role === 'user');
+                                          if (lastUserMsg) {
+                                            void sendMessage(currentUser.id, lastUserMsg.content);
+                                          }
+                                        }}
+                                      >
+                                        <div className="flex items-center gap-2 text-xs">
+                                          <ArrowRotateCcw className="size-3.5" />
+                                          <span>重新提问</span>
+                                        </div>
+                                      </Menu.Item>
+                                    </Menu.Content>
+                                  </Menu>
+
+                                  <span className="ml-1.5 text-[12px] text-tertiary">
+                                    {msg.createdAt}
+                                  </span>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  ) : (
-                    <div key={msg.id} className="flex items-start gap-3">
-                      <BrandMark size={26} />
-                      <div className="min-w-0 flex-1">
-                        <div className="mb-1.5 flex items-center gap-2">
-                          <span className="text-[13px] font-semibold" style={{ color: 'var(--ink-primary)' }}>
-                            Super Employee
-                          </span>
-                          {msg.answerStatus && <AnswerStatusBadge status={msg.answerStatus} />}
-                          <span className="tp-tabular text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-                            {msg.createdAt}
-                          </span>
-                        </div>
-                        <div
-                          style={{ color: 'var(--ink-primary)' }}
-                          className="text-[14.5px] leading-[1.72]"
-                        >
-                          {renderRichLines(msg.content)}
-                        </div>
-                        {msg.citations && <CitationStrip citations={msg.citations} />}
-                      </div>
-                    </div>
-                  ),
-                )}
-              </div>
-            </div>
-          </>
-        ) : (
-          <div className="flex flex-1 flex-col items-center justify-center px-6 py-10">
-            <div className="w-full max-w-[660px]">
-              <div className="mb-6 flex items-center gap-3">
-                <BrandMark size={34} />
-                <div>
-                  <h1 className="text-xl font-semibold tracking-tight" style={{ color: 'var(--ink-primary)' }}>
-                    你好，{currentUser?.name ?? '伙伴'}
-                  </h1>
-                  <p className="mt-0.5 text-[13px]" style={{ color: 'var(--ink-secondary)' }}>
-                    历史群聊、文档与会议记录已就绪，可以直接提问或从以下场景开始。
-                  </p>
+                    );
+                  })}
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                {prompts.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setDraft(item.prompt)}
-                    style={{
-                      backgroundColor: 'var(--bg-canvas)',
-                      borderColor: 'var(--border-default)',
+              {/* 对话态底部极简输入胶囊 */}
+              <div className="shrink-0 px-4 pt-2 pb-4 sm:px-6">
+                <div
+                  style={{
+                    backgroundColor: 'var(--se-composer-bg)',
+                    borderColor: 'var(--se-divider)',
+                  }}
+                  className="mx-auto flex w-full max-w-[700px] items-end gap-2 rounded-[26px] border px-4 py-2.5"
+                >
+                  <textarea
+                    ref={textareaRef}
+                    rows={1}
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        handleSend();
+                      }
                     }}
-                    className="rounded-lg border p-3.5 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] cursor-pointer"
-                  >
-                    <div className="mb-1 text-[11px] font-medium" style={{ color: 'var(--ink-muted)' }}>
-                      {item.tag}
-                    </div>
-                    <p className="text-[13px] leading-snug font-medium" style={{ color: 'var(--ink-primary)' }}>
-                      {item.prompt}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
+                    placeholder="Ask SuperE"
+                    className="max-h-40 flex-1 resize-none bg-transparent py-1 pl-1 text-[14.5px] leading-[1.5] text-primary outline-none placeholder:text-tertiary"
+                  />
 
-        {/* 底部干净输入条 */}
-        <div className="px-6 pb-5 pt-2">
-          <div
-            style={{
-              backgroundColor: 'var(--bg-elevated)',
-              borderColor: 'var(--border-default)',
-              boxShadow: 'var(--shadow-composer)',
-            }}
-            className="mx-auto flex max-w-[740px] items-end gap-2 rounded-xl border px-3.5 py-2 focus-within:border-[var(--accent-primary)]"
-          >
-            <textarea
-              rows={1}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder="向 Super Employee 提问…"
-              className="max-h-32 flex-1 resize-none bg-transparent py-1 text-[14px] leading-relaxed outline-none placeholder:text-[var(--ink-muted)]"
-            />
-            <button
-              type="button"
-              onClick={() => setDraft('')}
-              disabled={!draft.trim()}
-              style={{
-                backgroundColor: draft.trim() ? 'var(--accent-primary)' : 'var(--bg-subtle)',
-                color: draft.trim() ? 'var(--accent-fg)' : 'var(--ink-muted)',
-              }}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed"
-              title="发送"
-            >
-              <ArrowUp className="h-4 w-4" strokeWidth={2} />
-            </button>
+                  <Button
+                    variant="solid"
+                    color={draft.trim() ? 'primary' : 'secondary'}
+                    size="md"
+                    uniform
+                    pill
+                    disabled={!draft.trim()}
+                    aria-label="发送"
+                    onClick={handleSend}
+                    className="shrink-0"
+                  >
+                    <ArrowUp className="size-[17px]" />
+                  </Button>
+                </div>
+              </div>
+              </>
+            ) : (
+              /* New chat 空态：标题与输入框垂直居中组合 */
+              <div className="flex flex-1 flex-col items-center justify-center px-4 pb-16 sm:px-6">
+                <h2 className="mb-6 text-center text-[28px] font-medium tracking-tight text-primary">
+                  Where should we begin?
+                </h2>
+                <div
+                  style={{
+                    backgroundColor: 'var(--se-composer-bg)',
+                    borderColor: 'var(--se-divider)',
+                  }}
+                  className="flex w-full max-w-[680px] items-end gap-2 rounded-[26px] border px-4 py-2.5"
+                >
+                  <textarea
+                    ref={textareaRef}
+                    rows={1}
+                    autoFocus
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                        e.preventDefault();
+                        handleSend();
+                      }
+                    }}
+                    placeholder="Ask SuperE"
+                    className="max-h-40 flex-1 resize-none bg-transparent py-1 pl-1 text-[14.5px] leading-[1.5] text-primary outline-none placeholder:text-tertiary"
+                  />
+
+                  <Button
+                    variant="solid"
+                    color={draft.trim() ? 'primary' : 'secondary'}
+                    size="md"
+                    uniform
+                    pill
+                    disabled={!draft.trim()}
+                    aria-label="发送"
+                    onClick={handleSend}
+                    className="shrink-0"
+                  >
+                    <ArrowUp className="size-[17px]" />
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
+
+          {/* 宽屏（>= 1280px）始终靠最右侧停靠的 Sources 悬浮卡 */}
+          {sourcesDocked && (
+            <div className="shrink-0 pr-4 pt-2 pb-4">{sourcesCard}</div>
+          )}
+
+          {/* 放大/中窄屏（< 1280px）：无暗色遮罩，轻悬浮在聊天区左上角 */}
+          {sourcesOverlay && (
+            <div ref={sourcesOverlayRef} className="absolute top-1 left-3 z-30">
+              {sourcesCard}
+            </div>
+          )}
         </div>
       </section>
+
+      {/* 删除会话二次确认弹窗 */}
+      {deletingSession && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setDeletingSession(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-chat-title"
+            style={{
+              backgroundColor: 'var(--se-card-bg)',
+              borderColor: 'var(--se-divider)',
+              boxShadow: 'var(--se-popover-shadow)',
+            }}
+            className="w-full max-w-[380px] rounded-[16px] border p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="delete-chat-title" className="text-[16px] font-semibold text-primary">
+                Delete chat?
+              </h2>
+              <Button
+                variant="ghost"
+                color="secondary"
+                size="xs"
+                uniform
+                pill={false}
+                aria-label="关闭弹窗"
+                onClick={() => setDeletingSession(null)}
+                className="-mr-1 rounded-md text-secondary hover:text-primary"
+              >
+                <CloseBold className="size-[13px]" />
+              </Button>
+            </div>
+
+            <p className="mt-2.5 text-[13.5px] leading-[1.6] text-secondary">
+              确定永久删除 <span className="text-primary">{deletingSession.title}</span> 吗？此操作无法撤销。
+            </p>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <Button
+                variant="soft"
+                color="secondary"
+                size="md"
+                pill={false}
+                onClick={() => setDeletingSession(null)}
+                className="rounded-lg"
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="soft"
+                color="danger"
+                size="md"
+                pill={false}
+                onClick={() => {
+                  const targetId = deletingSession.id;
+                  setDeletingSession(null);
+                  void deleteSession(targetId);
+                }}
+                className="rounded-lg"
+              >
+                Delete chat
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

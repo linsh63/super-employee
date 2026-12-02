@@ -1,4 +1,5 @@
 import type {
+  AiMessage,
   AiSession,
   AuthSession,
   DocFolder,
@@ -29,6 +30,13 @@ export interface IWorkspaceService {
 export interface IChatService {
   listSessions(userId: string): Promise<AiSession[]>;
   listOnboardingPrompts(userId: string): Promise<Array<{ id: string; tag: string; prompt: string }>>;
+  askQuestion(params: {
+    userId: string;
+    sessionId: string;
+    content: string;
+  }): Promise<{ taskId: string; resultPromise: Promise<AiMessage> }>;
+  renameSession(sessionId: string, title: string): Promise<void>;
+  deleteSession(sessionId: string): Promise<void>;
 }
 
 export interface IMessageService {

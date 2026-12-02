@@ -1,336 +1,204 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Avatar } from '@openai/apps-sdk-ui/components/Avatar';
+import { Button } from '@openai/apps-sdk-ui/components/Button';
 import {
-  MessageSquare,
-  FileText,
-  Video,
-  BotMessageSquare,
-  Plug,
-  ExternalLink,
   Check,
-  LogOut,
-  Sun,
+  ExternalLink,
+  Home,
+  Logout,
   Moon,
-} from 'lucide-react';
-import { BrandMark } from '@/components/common/BrandMark';
+  Sidebar,
+  Sun,
+} from '@openai/apps-sdk-ui/components/Icon';
+import { Menu } from '@openai/apps-sdk-ui/components/Menu';
 import { useAuthStore } from '@/stores/useAuthStore';
-import { useAsyncTaskStore } from '@/stores/useAsyncTaskStore';
-import { useThemeStore, type AccentPreset } from '@/stores/useThemeStore';
-import { services } from '@/services/registry';
-import type { UserProfile } from '@/types/domain';
+import { useLayoutStore } from '@/stores/useLayoutStore';
+import { useThemeStore } from '@/stores/useThemeStore';
 
-const NAV_ITEMS = [
-  { to: '/messages', label: '消息', Icon: MessageSquare },
-  { to: '/docs', label: '文档', Icon: FileText },
-  { to: '/meetings', label: '会议', Icon: Video },
-  { to: '/ai-chat', label: 'AI 会话', Icon: BotMessageSquare },
-  { to: '/external', label: '外部接入', Icon: Plug },
-];
-
-const ACCENT_OPTIONS: Array<{ id: AccentPreset; label: string; swatch: string }> = [
-  { id: 'mono', label: '纯黑白', swatch: '#18181b' },
-  { id: 'vermilion', label: '朱红单点', swatch: '#d94625' },
-  { id: 'cobalt', label: '钴蓝单点', swatch: '#2563eb' },
-];
-
-function avatarStyle(tone: UserProfile['avatarTone']) {
-  if (tone === 'terracotta') {
-    return { backgroundColor: 'var(--avatar-2-bg)', color: '#ffffff' };
-  }
-  if (tone === 'slate') {
-    return { backgroundColor: 'var(--avatar-3-bg)', color: '#ffffff' };
-  }
-  return { backgroundColor: 'var(--avatar-1-bg)', color: 'var(--ink-inverse)' };
+/**
+ * 选中态实心填充 Home 图标（与 ChatGPT 桌面端左窄栏视觉一致）
+ */
+function HomeFilledIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path d="M11.12 2.94a1.5 1.5 0 0 1 1.76 0l7.5 5.45c.39.28.62.74.62 1.22v9.14A2.25 2.25 0 0 1 18.75 21h-3.5a1.25 1.25 0 0 1-1.25-1.25v-4.25a2 2 0 1 0-4 0v4.25A1.25 1.25 0 0 1 8.75 21h-3.5A2.25 2.25 0 0 1 3 18.75V9.61c0-.48.23-.94.62-1.22l7.5-5.45Z" />
+    </svg>
+  );
 }
 
 export function AppShell() {
   const navigate = useNavigate();
-  const { currentUser, demoUsers, token, switchDemoUser, openRoleInNewTab, logout } = useAuthStore();
-  const { mode, toggleMode, accent, setAccent } = useThemeStore();
-  const tasks = useAsyncTaskStore((s) => s.tasks);
-  const activeTasks = useMemo(
-    () => tasks.filter((t) => !t.silent && t.status === 'running'),
-    [tasks],
-  );
-  const [roleMenuOpen, setRoleMenuOpen] = useState(false);
-  const [pendingDecisionCount, setPendingDecisionCount] = useState(0);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const { currentUser, demoUsers, switchDemoUser, openRoleInNewTab, logout } = useAuthStore();
+  const { toggleSidebar, syncViewport } = useLayoutStore();
+  const { mode, toggleMode } = useThemeStore();
 
   useEffect(() => {
-    if (!currentUser) return;
-    let active = true;
-    services.core.decisions.listDecisions(currentUser.id).then((list) => {
-      if (!active) return;
-      setPendingDecisionCount(list.filter((d) => d.status === 'pending').length);
-    });
-    return () => {
-      active = false;
-    };
-  }, [currentUser]);
-
-  useEffect(() => {
-    function handleClickOutside(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setRoleMenuOpen(false);
-      }
-    }
-    if (roleMenuOpen) {
-      window.addEventListener('mousedown', handleClickOutside);
-    }
-    return () => window.removeEventListener('mousedown', handleClickOutside);
-  }, [roleMenuOpen]);
+    const onResize = () => syncViewport(window.innerWidth);
+    onResize();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [syncViewport]);
 
   return (
     <div
-      style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--ink-primary)' }}
       className="flex h-screen w-screen overflow-hidden"
+      style={{ backgroundColor: 'var(--se-canvas-bg)' }}
     >
-      {/* 第一栏：极简原生软件风主导航 Rail */}
+      {/* 最左侧极窄栏（Rail）：仅保留折叠按钮 + 聊天入口（选中实心填充）+ 底部头像 */}
       <aside
         style={{
-          backgroundColor: 'var(--bg-rail)',
-          borderColor: 'var(--border-subtle)',
+          backgroundColor: 'var(--se-rail-bg)',
+          borderColor: 'var(--se-divider)',
         }}
-        className="flex w-[64px] shrink-0 flex-col items-center justify-between border-r py-3.5 select-none"
+        className="flex w-[52px] shrink-0 flex-col items-center justify-between border-r py-2.5 select-none"
       >
-        <div className="flex w-full flex-col items-center gap-4">
-          <button
-            type="button"
-            onClick={() => navigate('/ai-chat')}
-            className="cursor-pointer transition-opacity hover:opacity-85"
-            title="Super Employee"
+        <div className="flex flex-col items-center gap-3">
+          <Button
+            variant="ghost"
+            color="secondary"
+            size="md"
+            uniform
+            pill={false}
+            aria-label="折叠或展开侧边栏"
+            onClick={toggleSidebar}
+            className="rounded-lg text-secondary hover:text-primary"
           >
-            <BrandMark size={30} />
-          </button>
+            <Sidebar className="size-[18px]" />
+          </Button>
 
-          <nav className="flex w-full flex-col items-center gap-1 px-1.5">
-            {NAV_ITEMS.map(({ to, label, Icon }) => (
-              <NavLink
-                key={to}
-                to={to}
-                className="relative flex w-full flex-col items-center gap-1 rounded-lg py-2 text-[10.5px] font-medium transition-colors hover:bg-[var(--bg-hover)]"
-                style={({ isActive }) => ({
-                  backgroundColor: isActive ? 'var(--bg-elevated)' : 'transparent',
-                  color: isActive ? 'var(--accent-ink)' : 'var(--ink-muted)',
-                  boxShadow: isActive ? 'inset 0 0 0 1px var(--border-subtle)' : 'none',
-                })}
-              >
-                {({ isActive }) => (
-                  <>
-                    <div className="relative">
-                      <Icon className="h-[17px] w-[17px]" strokeWidth={isActive ? 2 : 1.6} />
-                      {to === '/messages' && pendingDecisionCount > 0 && (
-                        <span
-                          style={{
-                            backgroundColor: 'var(--dot-alert)',
-                            color: '#ffffff',
-                          }}
-                          className="tp-tabular absolute -right-2 -top-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full px-1 text-[9.5px] font-semibold"
-                        >
-                          {pendingDecisionCount}
-                        </span>
-                      )}
-                    </div>
-                    <span>{label}</span>
-                  </>
-                )}
-              </NavLink>
-            ))}
+          <nav className="flex flex-col items-center gap-1.5" aria-label="主导航">
+            <NavLink
+              to="/chat"
+              title="聊天"
+              className="flex size-9 items-center justify-center rounded-[10px] transition-colors"
+              style={({ isActive }) => ({
+                backgroundColor: isActive ? 'var(--se-rail-active)' : 'transparent',
+                color: isActive ? 'var(--color-text)' : 'var(--color-text-secondary)',
+              })}
+            >
+              {({ isActive }) =>
+                isActive ? (
+                  <HomeFilledIcon className="size-[18px]" />
+                ) : (
+                  <Home className="size-[18px]" />
+                )
+              }
+            </NavLink>
           </nav>
         </div>
 
-        {/* 底部：日/夜间一键切换 + 演示角色菜单 */}
-        <div className="relative flex flex-col items-center gap-2.5" ref={menuRef}>
-          {activeTasks.length > 0 && (
-            <div
-              title={activeTasks.map((t) => t.label).join('、')}
-              className="flex h-6 w-6 items-center justify-center"
-            >
-              <span
-                className="h-2 w-2 animate-pulse rounded-full"
-                style={{ backgroundColor: 'var(--accent-primary)' }}
-              />
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={toggleMode}
-            title={mode === 'light' ? '切换至夜间模式' : '切换至日间模式'}
-            style={{ color: 'var(--ink-secondary)' }}
-            className="flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] cursor-pointer"
-          >
-            {mode === 'light' ? (
-              <Moon className="h-[16px] w-[16px]" strokeWidth={1.7} />
-            ) : (
-              <Sun className="h-[16px] w-[16px]" strokeWidth={1.7} />
-            )}
-          </button>
-
-          {currentUser && (
-            <button
-              type="button"
-              onClick={() => setRoleMenuOpen((open) => !open)}
-              className="flex flex-col items-center gap-1 cursor-pointer"
-              title={`当前角色：${currentUser.name}（点击切换角色或外观）`}
-            >
-              <div
-                style={{
-                  ...avatarStyle(currentUser.avatarTone),
-                  boxShadow: roleMenuOpen ? '0 0 0 2px var(--bg-rail), 0 0 0 3.5px var(--accent-primary)' : 'none',
-                }}
-                className="flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold transition-opacity hover:opacity-85"
+        {/* 底部个人头像（点击切换演示角色 / 多标签页登录） */}
+        {currentUser && (
+          <Menu>
+            <Menu.Trigger>
+              <button
+                type="button"
+                className="flex size-8 items-center justify-center rounded-full transition-opacity hover:opacity-90 cursor-pointer outline-none"
+                title={currentUser.name}
               >
-                {currentUser.avatarText}
-              </div>
-              <span
-                style={{ color: 'var(--ink-muted)' }}
-                className="max-w-[54px] truncate text-[10px]"
-              >
-                {currentUser.name}
-              </span>
-            </button>
-          )}
+                <Avatar
+                  name={currentUser.avatarText}
+                  size={28}
+                  variant="solid"
+                  color="danger"
+                />
+              </button>
+            </Menu.Trigger>
 
-          {roleMenuOpen && currentUser && (
-            <div
-              style={{
-                backgroundColor: 'var(--bg-elevated)',
-                borderColor: 'var(--border-default)',
-                boxShadow: 'var(--shadow-popover)',
-              }}
-              className="absolute bottom-0 left-[58px] z-50 w-76 rounded-xl border p-3"
+            <Menu.Content
+              side="right"
+              align="end"
+              sideOffset={8}
+              width={208}
+              minWidth={208}
             >
-              <div className="mb-2.5 border-b pb-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[13px] font-semibold" style={{ color: 'var(--ink-primary)' }}>
+              <div className="flex items-center gap-2.5 px-2 py-1.5">
+                <Avatar
+                  name={currentUser.avatarText}
+                  size={24}
+                  variant="solid"
+                  color="danger"
+                />
+                <div className="min-w-0">
+                  <div className="truncate text-[13px] font-medium leading-tight text-primary">
                     {currentUser.name}
-                  </span>
-                  <span
-                    style={{
-                      backgroundColor: 'var(--bg-subtle)',
-                      color: 'var(--ink-secondary)',
-                    }}
-                    className="rounded px-1.5 py-0.5 text-[10.5px]"
-                  >
+                  </div>
+                  <div className="truncate text-[11px] leading-tight text-tertiary">
                     {currentUser.title}
-                  </span>
+                  </div>
                 </div>
-                <p className="mt-1 font-mono text-[10.5px]" style={{ color: 'var(--ink-muted)' }}>
-                  sessionStorage · {token?.slice(0, 14)}…
-                </p>
               </div>
 
-              <div className="mb-1.5 text-[11px] font-medium" style={{ color: 'var(--ink-muted)' }}>
-                切换角色（支持右侧新标签页并行对比）
-              </div>
-              <div className="flex flex-col gap-1">
-                {demoUsers.map((user) => {
-                  const isCurrent = user.id === currentUser.id;
-                  return (
-                    <div
-                      key={user.id}
-                      style={{
-                        backgroundColor: isCurrent ? 'var(--bg-subtle)' : 'transparent',
-                      }}
-                      className="flex items-center justify-between rounded-lg px-2 py-1.5 transition-colors hover:bg-[var(--bg-hover)]"
-                    >
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await switchDemoUser(user.id);
-                          setRoleMenuOpen(false);
-                        }}
-                        className="flex flex-1 items-center gap-2 text-left cursor-pointer"
-                      >
+              <Menu.Separator />
+
+              {demoUsers.map((user) => {
+                const isCurrent = user.id === currentUser.id;
+                return (
+                  <Menu.Item
+                    key={user.id}
+                    onSelect={() => {
+                      void switchDemoUser(user.id);
+                    }}
+                  >
+                    <div className="flex w-full items-center justify-between gap-1.5">
+                      <span className="truncate text-[13px]">{user.name}</span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {isCurrent && <Check className="size-3.5 text-primary" />}
                         <span
-                          style={avatarStyle(user.avatarTone)}
-                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold"
+                          role="button"
+                          tabIndex={0}
+                          title={`在新标签页打开 ${user.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openRoleInNewTab(user.id);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.stopPropagation();
+                              openRoleInNewTab(user.id);
+                            }
+                          }}
+                          className="rounded p-0.5 text-tertiary hover:bg-[var(--se-row-hover)] hover:text-primary"
                         >
-                          {user.avatarText}
+                          <ExternalLink className="size-3.5" />
                         </span>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1 text-xs font-medium" style={{ color: 'var(--ink-primary)' }}>
-                            <span>{user.name}</span>
-                            {isCurrent && <Check className="h-3 w-3" style={{ color: 'var(--accent-primary)' }} />}
-                          </div>
-                          <div className="truncate text-[10.5px]" style={{ color: 'var(--ink-muted)' }}>
-                            {user.title}
-                          </div>
-                        </div>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => openRoleInNewTab(user.id)}
-                        title={`在新标签页以「${user.name}」打开`}
-                        style={{ color: 'var(--ink-muted)' }}
-                        className="rounded-md p-1 transition-colors hover:bg-[var(--bg-active)] hover:text-[var(--ink-primary)] cursor-pointer"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                      </button>
+                      </div>
                     </div>
-                  );
-                })}
-              </div>
+                  </Menu.Item>
+                );
+              })}
 
-              {/* 外观与单点色微调 */}
-              <div className="mt-2.5 border-t pt-2.5">
-                <div className="mb-1.5 flex items-center justify-between text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-                  <span>强调色风格</span>
-                  <span>{mode === 'light' ? '纯白日间' : '沉浸夜间'}</span>
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {ACCENT_OPTIONS.map((opt) => {
-                    const active = accent === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setAccent(opt.id)}
-                        style={{
-                          backgroundColor: active ? 'var(--bg-subtle)' : 'transparent',
-                          borderColor: active ? 'var(--border-strong)' : 'var(--border-subtle)',
-                          color: active ? 'var(--ink-primary)' : 'var(--ink-secondary)',
-                        }}
-                        className="flex items-center justify-center gap-1.5 rounded-md border py-1 text-[11px] font-medium transition-colors hover:bg-[var(--bg-hover)] cursor-pointer"
-                      >
-                        <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: opt.swatch }}
-                        />
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <Menu.Separator />
 
-              <div className="mt-2.5 flex items-center justify-between border-t pt-2">
-                <span className="text-[11px] font-medium" style={{ color: 'var(--ink-muted)' }}>
-                  Super Employee
-                </span>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await logout();
-                    setRoleMenuOpen(false);
-                    navigate('/login');
-                  }}
-                  style={{ color: 'var(--ink-secondary)' }}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs transition-colors hover:bg-[var(--bg-hover)] cursor-pointer"
-                >
-                  <LogOut className="h-3 w-3" />
-                  独立登录页
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+              <Menu.Item onSelect={toggleMode}>
+                <div className="flex items-center gap-2 text-[13px]">
+                  {mode === 'dark' ? (
+                    <Sun className="size-[15px] text-secondary" />
+                  ) : (
+                    <Moon className="size-[15px] text-secondary" />
+                  )}
+                  <span>{mode === 'dark' ? '浅色模式' : '深色模式'}</span>
+                </div>
+              </Menu.Item>
+
+              <Menu.Item
+                onSelect={() => {
+                  void logout().then(() => navigate('/login'));
+                }}
+              >
+                <div className="flex items-center gap-2 text-[13px]">
+                  <Logout className="size-[15px] text-secondary" />
+                  <span>Log out</span>
+                </div>
+              </Menu.Item>
+            </Menu.Content>
+          </Menu>
+        )}
       </aside>
 
-      {/* 第二栏 + 第三栏 */}
-      <main className="flex min-w-0 flex-1 overflow-hidden">
+      {/* 右侧主容器 */}
+      <main className="relative flex min-w-0 flex-1 overflow-hidden">
         <Outlet />
       </main>
     </div>

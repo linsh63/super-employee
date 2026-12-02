@@ -50,6 +50,27 @@ export const coreApiService: ICoreServices = {
     async listOnboardingPrompts() {
       return apiRequest('/chat/onboarding-prompts');
     },
+    async askQuestion({ sessionId, content }) {
+      const task = await apiRequest<{ task_id: string }>('/chat/ask', {
+        method: 'POST',
+        body: JSON.stringify({ session_id: sessionId, content }),
+      });
+      return {
+        taskId: task.task_id,
+        resultPromise: apiRequest(`/chat/tasks/${encodeURIComponent(task.task_id)}`),
+      };
+    },
+    async renameSession(sessionId, title) {
+      await apiRequest(`/chat/sessions/${encodeURIComponent(sessionId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ title }),
+      });
+    },
+    async deleteSession(sessionId) {
+      await apiRequest(`/chat/sessions/${encodeURIComponent(sessionId)}`, {
+        method: 'DELETE',
+      });
+    },
   },
   messages: {
     async listGroups() {

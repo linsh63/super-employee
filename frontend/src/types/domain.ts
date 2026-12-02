@@ -72,9 +72,12 @@ export interface AiMessage {
   role: 'user' | 'assistant';
   content: string;
   createdAt: string;
+  dateGroupLabel?: string;
   originTag?: string;
   isPending?: boolean;
   taskId?: string;
+  workedDuration?: string;
+  thoughtSummary?: string;
   answerStatus?: AnswerStatus;
   citations?: EvidenceCitation[];
   regression?: RegressionComparison;
