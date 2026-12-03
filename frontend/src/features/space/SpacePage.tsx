@@ -33,14 +33,13 @@ import { Markdown } from '@openai/apps-sdk-ui/components/Markdown';
 import { Menu } from '@openai/apps-sdk-ui/components/Menu';
 import { Popover } from '@openai/apps-sdk-ui/components/Popover';
 import { ShimmerText } from '@openai/apps-sdk-ui/components/ShimmerText';
-import { TagInput } from '@openai/apps-sdk-ui/components/TagInput';
 import { WysiwygDocEditor } from '@/features/space/WysiwygDocEditor';
 import { services } from '@/services/registry';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
-import { GENERAL_PROJECT_FILTER, useSpaceStore } from '@/stores/useSpaceStore';
-import { getMemberRole, useTeamStore } from '@/stores/useTeamStore';
-import type { SpaceItem, SpaceItemType, SpaceTagScope, TeamRole } from '@/types/domain';
+import { GENERAL_PROJECT_FILTER, GENERAL_SCOPE_TAG, useSpaceStore } from '@/stores/useSpaceStore';
+import { getMemberRole, isTeamAdminRole, useTeamStore } from '@/stores/useTeamStore';
+import type { SpaceItem, SpaceItemType, SpaceTagScope } from '@/types/domain';
 
 type TypeFilter = 'all' | SpaceItemType;
 type SourceFilter = 'all' | 'team' | 'external_auto';
@@ -203,13 +202,6 @@ function locateAndHighlightReadonlyText(
   }
 }
 
-function teamRoleLabel(role: TeamRole | null): string {
-  if (role === 'owner') return '队长';
-  if (role === 'admin') return '管理员';
-  if (role === 'member') return '成员';
-  return '';
-}
-
 export function SpacePage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -287,39 +279,28 @@ export function SpacePage() {
     name: string;
   } | null>(null);
 
-  // 行菜单、弹窗（重命名 / 管理标签草稿 / 删除确认）
+  // 行菜单、弹窗（重命名 / 可见范围与管理标签独立选择器 / 删除确认）
   const [openRowMenuId, setOpenRowMenuId] = useState<string | null>(null);
   const [renamingTarget, setRenamingTarget] = useState<{ id: string; title: string } | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
-  const [taggingItemId, setTaggingItemId] = useState<string | null>(null);
-  const [tagModalDraft, setTagModalDraft] = useState<{ team: string[]; personal: string[] }>({
-    team: [],
-    personal: [],
-  });
+  const [pickerModal, setPickerModal] = useState<{
+    itemId: string;
+    mode: 'project' | 'tag';
+  } | null>(null);
+  const [pickerDraft, setPickerDraft] = useState<string[]>([]);
+  const [pickerSearch, setPickerSearch] = useState('');
   const [deletingItem, setDeletingItem] = useState<{ id: string; title: string } | null>(null);
 
-  // 详情页标题实时编辑、自动保存状态 & 内联标签草稿编辑态
+  // 详情页标题实时编辑与自动保存状态
   const [docTitleDraft, setDocTitleDraft] = useState('');
   const [isSavingDoc, setIsSavingDoc] = useState(false);
-  const [detailTagEditorOpen, setDetailTagEditorOpen] = useState(false);
-  const [detailTagDraft, setDetailTagDraft] = useState<{ team: string[]; personal: string[] }>({
-    team: [],
-    personal: [],
-  });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const newTagInputRef = useRef<HTMLInputElement>(null);
   const renameTagInputRef = useRef<HTMLInputElement>(null);
   const renameModalInputRef = useRef<HTMLInputElement>(null);
+  const pickerSearchInputRef = useRef<HTMLInputElement>(null);
   const readonlyContentRef = useRef<HTMLDivElement>(null);
-  const tagModalDraftRef = useRef<{ team: string[]; personal: string[] }>({
-    team: [],
-    personal: [],
-  });
-  const detailTagDraftRef = useRef<{ team: string[]; personal: string[] }>({
-    team: [],
-    personal: [],
-  });
 
   // 若从 Chat 跨团队引用跳转查看原文，自动切到目标条目所在的团队
   useEffect(() => {
@@ -382,12 +363,10 @@ export function SpacePage() {
   useEffect(() => {
     if (!activeItem) {
       setIsSavingDoc(false);
-      setDetailTagEditorOpen(false);
       return;
     }
     setDocTitleDraft(activeItem.title);
     setIsSavingDoc(false);
-    setDetailTagEditorOpen(false);
     if (editingOnOpen) {
       consumeEditingOnOpen();
     }
@@ -441,51 +420,23 @@ export function SpacePage() {
 
   // Esc 关闭模态框
   useEffect(() => {
-    if (!deletingItem && !deletingTagTarget && !renamingTarget && !taggingItemId) return;
+    if (!deletingItem && !deletingTagTarget && !renamingTarget && !pickerModal) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setDeletingItem(null);
         setDeletingTagTarget(null);
         setRenamingTarget(null);
-        setTaggingItemId(null);
+        setPickerModal(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [deletingItem, deletingTagTarget, renamingTarget, taggingItemId]);
-
-  // 分别统计 通用、Project 与 Tag 的条目数
-  const generalItemCount = useMemo(
-    () => items.filter((item) => item.tags.length === 0).length,
-    [items],
-  );
-
-  const projectCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const item of items) {
-      for (const t of item.tags) {
-        counts[t] = (counts[t] ?? 0) + 1;
-      }
-    }
-    return counts;
-  }, [items]);
-
-  const personalTagCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const item of items) {
-      for (const t of item.personalTags) {
-        counts[t] = (counts[t] ?? 0) + 1;
-      }
-    }
-    return counts;
-  }, [items]);
+  }, [deletingItem, deletingTagTarget, renamingTarget, pickerModal]);
 
   const filteredItems = useMemo(() => {
     const kw = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
-      if (selectedProject === GENERAL_PROJECT_FILTER) {
-        if (item.tags.length > 0) return false;
-      } else if (selectedProject && !item.tags.includes(selectedProject)) {
+      if (selectedProject && !item.tags.includes(selectedProject)) {
         return false;
       }
       if (selectedTag && !item.personalTags.includes(selectedTag)) return false;
@@ -503,10 +454,19 @@ export function SpacePage() {
     });
   }, [items, selectedProject, selectedTag, typeFilter, sourceFilter, searchQuery]);
 
-  const taggingItem = useMemo(
-    () => items.find((it) => it.id === taggingItemId) ?? null,
-    [items, taggingItemId],
+  const pickerItem = useMemo(
+    () => (pickerModal ? items.find((it) => it.id === pickerModal.itemId) ?? null : null),
+    [items, pickerModal],
   );
+
+  /** 可选 Project 列表：队长/管理员可选部门内全部项目，普通成员仅包含其参与的项目 */
+  const selectableProjects = useMemo(() => {
+    const role = getMemberRole(activeTeam, currentUser?.id);
+    if (isTeamAdminRole(role) && activeTeam) {
+      return activeTeam.projects.map((p) => p.name);
+    }
+    return projects;
+  }, [activeTeam, currentUser?.id, projects]);
 
   const sidebarDocked = !isNarrow && desktopSidebarOpen;
   const showOverlayDrawer = isNarrow && mobileDrawerOpen;
@@ -615,75 +575,39 @@ export function SpacePage() {
     }
   };
 
-  const normalizeTagArray = (arr: string[]) =>
-    Array.from(new Set(arr.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)));
-
-  const openTagModal = (item: SpaceItem) => {
-    const initial = { team: [...item.tags], personal: [...item.personalTags] };
-    tagModalDraftRef.current = initial;
-    setTagModalDraft(initial);
-    setTaggingItemId(item.id);
+  const openPickerModal = (item: SpaceItem, mode: 'project' | 'tag') => {
+    setPickerModal({ itemId: item.id, mode });
+    setPickerDraft(mode === 'project' ? [...item.tags] : [...item.personalTags]);
+    setPickerSearch('');
+    window.setTimeout(() => pickerSearchInputRef.current?.focus(), 30);
   };
 
-  const updateTagModalScopeDraft = (scope: SpaceTagScope, nextList: string[]) => {
-    const clean = normalizeTagArray(nextList);
-    const next =
-      scope === 'team'
-        ? { ...tagModalDraftRef.current, team: clean }
-        : { ...tagModalDraftRef.current, personal: clean };
-    tagModalDraftRef.current = next;
-    setTagModalDraft(next);
+  const togglePickerOption = (name: string) => {
+    setPickerDraft((prev) =>
+      prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name],
+    );
   };
 
-  const toggleQuickTagInModal = (scope: SpaceTagScope, tagName: string) => {
-    const cur = scope === 'team' ? tagModalDraftRef.current.team : tagModalDraftRef.current.personal;
-    const nextList = cur.includes(tagName) ? cur.filter((t) => t !== tagName) : [...cur, tagName];
-    updateTagModalScopeDraft(scope, nextList);
+  const addNewTagInPicker = (rawName: string) => {
+    const cleaned = rawName.trim().replace(/^#/, '');
+    if (!cleaned) return;
+    setPickerDraft((prev) => (prev.includes(cleaned) ? prev : [...prev, cleaned]));
+    setPickerSearch('');
   };
 
-  const commitTagModal = () => {
-    if (!taggingItemId) return;
-    const targetId = taggingItemId;
-    const finalDraft = {
-      tags: [...tagModalDraftRef.current.team],
-      personalTags: [...tagModalDraftRef.current.personal],
-    };
-    setTaggingItemId(null);
-    void updateItemTags(targetId, finalDraft);
-  };
-
-  const openDetailTagEditor = (item: SpaceItem) => {
-    const initial = { team: [...item.tags], personal: [...item.personalTags] };
-    detailTagDraftRef.current = initial;
-    setDetailTagDraft(initial);
-    setDetailTagEditorOpen(true);
-  };
-
-  const updateDetailTagScopeDraft = (scope: SpaceTagScope, nextList: string[]) => {
-    const clean = normalizeTagArray(nextList);
-    const next =
-      scope === 'team'
-        ? { ...detailTagDraftRef.current, team: clean }
-        : { ...detailTagDraftRef.current, personal: clean };
-    detailTagDraftRef.current = next;
-    setDetailTagDraft(next);
-  };
-
-  const toggleQuickTagInDetail = (scope: SpaceTagScope, tagName: string) => {
-    const cur =
-      scope === 'team' ? detailTagDraftRef.current.team : detailTagDraftRef.current.personal;
-    const nextList = cur.includes(tagName) ? cur.filter((t) => t !== tagName) : [...cur, tagName];
-    updateDetailTagScopeDraft(scope, nextList);
-  };
-
-  const commitDetailTagEditor = () => {
-    if (!activeItem) return;
-    const finalDraft = {
-      tags: [...detailTagDraftRef.current.team],
-      personalTags: [...detailTagDraftRef.current.personal],
-    };
-    setDetailTagEditorOpen(false);
-    void updateItemTags(activeItem.id, finalDraft);
+  const commitPickerModal = () => {
+    if (!pickerModal) return;
+    const { itemId, mode } = pickerModal;
+    const finalList = Array.from(
+      new Set(pickerDraft.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)),
+    );
+    setPickerModal(null);
+    setPickerSearch('');
+    if (mode === 'project') {
+      void updateItemTags(itemId, { tags: finalList });
+    } else {
+      void updateItemTags(itemId, { personalTags: finalList });
+    }
   };
 
   const openRenameModal = (item: { id: string; title: string }) => {
@@ -711,7 +635,6 @@ export function SpacePage() {
     scope: SpaceTagScope,
     sectionTitle: string,
     tagList: string[],
-    counts: Record<string, number>,
   ) => {
     const isPersonal = scope === 'personal';
     const IconComp = isPersonal ? TagIcon : Folder;
@@ -720,7 +643,7 @@ export function SpacePage() {
     return (
       <>
         <div className="mt-5 mb-1.5 flex items-center justify-between px-4">
-          <span className="text-[12px] font-medium text-tertiary">{sectionTitle}</span>
+          <span className="text-[13px] font-medium text-tertiary">{sectionTitle}</span>
           {isPersonal && (
             <button
               type="button"
@@ -731,9 +654,9 @@ export function SpacePage() {
                 setNewTagDraft('');
                 window.setTimeout(() => newTagInputRef.current?.focus(), 20);
               }}
-              className="flex size-5 items-center justify-center rounded text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+              className="-mr-0.5 flex size-6 items-center justify-center rounded-md text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
             >
-              <Plus className="size-[13px]" />
+              <Plus className="size-[16px]" />
             </button>
           )}
         </div>
@@ -761,9 +684,9 @@ export function SpacePage() {
                   title={
                     !activeItemId && selectedProject === GENERAL_PROJECT_FILTER
                       ? '再次点击取消筛选'
-                      : '筛选未绑定项目的团队通用资料'
+                      : '筛选团队通用资料'
                   }
-                  className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-2.5 pr-1 text-left text-[13.5px] cursor-pointer"
+                  className="flex h-full min-w-0 flex-1 items-center gap-2.5 px-2.5 text-left text-[13.5px] cursor-pointer"
                 >
                   <Globe
                     className={`size-[14px] shrink-0 ${
@@ -774,9 +697,6 @@ export function SpacePage() {
                   />
                   <span className="truncate font-medium">通用</span>
                 </button>
-                <span className="mr-1.5 flex size-7 shrink-0 items-center justify-center text-[12px] text-tertiary">
-                  {generalItemCount}
-                </span>
               </div>
 
               {tagList.length > 0 && (
@@ -871,7 +791,9 @@ export function SpacePage() {
                     type="button"
                     onClick={() => handleToggleSidebarFilter(scope, tag)}
                     title={isSelected ? '再次点击取消筛选' : '点击筛选（可与另一组同时选中）'}
-                    className="flex h-full min-w-0 flex-1 items-center gap-2.5 pl-2.5 pr-1 text-left text-[13.5px] cursor-pointer"
+                    className={`flex h-full min-w-0 flex-1 items-center gap-2.5 pl-2.5 text-left text-[13.5px] cursor-pointer ${
+                      isPersonal ? 'pr-1' : 'pr-2.5'
+                    }`}
                   >
                     <IconComp
                       className={`size-[14px] shrink-0 ${
@@ -881,68 +803,54 @@ export function SpacePage() {
                     <span className="truncate">{tag}</span>
                   </button>
 
-                  {isPersonal ? (
-                    <div className="relative mr-1.5 flex size-7 shrink-0 items-center justify-center">
-                      <span
-                        className={`text-[12px] text-tertiary transition-opacity ${
-                          isMenuOpen ? 'opacity-0' : 'opacity-100 group-hover:opacity-0'
-                        }`}
+                  {isPersonal && (
+                    <div
+                      className={`mr-1.5 flex size-7 shrink-0 items-center justify-center transition-opacity ${
+                        isMenuOpen
+                          ? 'opacity-100'
+                          : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100'
+                      }`}
+                    >
+                      <Menu
+                        onOpen={() => setOpenTagMenuKey(menuKey)}
+                        onClose={() =>
+                          setOpenTagMenuKey((prev) => (prev === menuKey ? null : prev))
+                        }
                       >
-                        {counts[tag] ?? 0}
-                      </span>
-
-                      <div
-                        className={`absolute inset-0 flex items-center justify-center transition-opacity ${
-                          isMenuOpen
-                            ? 'opacity-100'
-                            : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100'
-                        }`}
-                      >
-                        <Menu
-                          onOpen={() => setOpenTagMenuKey(menuKey)}
-                          onClose={() =>
-                            setOpenTagMenuKey((prev) => (prev === menuKey ? null : prev))
-                          }
-                        >
-                          <Menu.Trigger>
-                            <button
-                              type="button"
-                              aria-label={`标签 ${tag} 更多操作`}
-                              onClick={(e) => e.stopPropagation()}
-                              className="flex size-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer outline-none"
-                            >
-                              <DotsHorizontal className="size-[15px]" />
-                            </button>
-                          </Menu.Trigger>
-                          <Menu.Content
-                            side="right"
-                            align="start"
-                            sideOffset={6}
-                            width={124}
-                            minWidth={124}
+                        <Menu.Trigger>
+                          <button
+                            type="button"
+                            aria-label={`标签 ${tag} 更多操作`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex size-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer outline-none"
                           >
-                            <Menu.Item onSelect={() => beginRenameSidebarTag(scope, tag)}>
-                              <div className="flex items-center gap-2 text-[13px]">
-                                <EditPencil className="size-4 text-secondary" />
-                                <span>Rename</span>
-                              </div>
-                            </Menu.Item>
-                            <Menu.Item
-                              onSelect={() => setDeletingTagTarget({ scope, name: tag })}
-                            >
-                              <div className="flex items-center gap-2 text-[13px] text-danger">
-                                <Trash className="size-4 text-danger" />
-                                <span>Delete</span>
-                              </div>
-                            </Menu.Item>
-                          </Menu.Content>
-                        </Menu>
-                      </div>
+                            <DotsHorizontal className="size-[15px]" />
+                          </button>
+                        </Menu.Trigger>
+                        <Menu.Content
+                          side="right"
+                          align="start"
+                          sideOffset={6}
+                          width={124}
+                          minWidth={124}
+                        >
+                          <Menu.Item onSelect={() => beginRenameSidebarTag(scope, tag)}>
+                            <div className="flex items-center gap-2 text-[13px]">
+                              <EditPencil className="size-4 text-secondary" />
+                              <span>Rename</span>
+                            </div>
+                          </Menu.Item>
+                          <Menu.Item
+                            onSelect={() => setDeletingTagTarget({ scope, name: tag })}
+                          >
+                            <div className="flex items-center gap-2 text-[13px] text-danger">
+                              <Trash className="size-4 text-danger" />
+                              <span>Delete</span>
+                            </div>
+                          </Menu.Item>
+                        </Menu.Content>
+                      </Menu>
                     </div>
-                  ) : (
-                    <span className="mr-1.5 flex size-7 shrink-0 items-center justify-center text-[12px] text-tertiary">
-                      {counts[tag] ?? 0}
-                    </span>
                   )}
                 </div>
               );
@@ -991,13 +899,11 @@ export function SpacePage() {
               side="bottom"
               align="end"
               sideOffset={6}
-              width={220}
-              minWidth={220}
+              width={176}
+              minWidth={176}
             >
-              <div className="px-2 py-1 text-[11px] font-medium text-tertiary">切换团队空间</div>
               {teams.map((t) => {
                 const isSelected = t.id === activeTeam.id;
-                const myRole = getMemberRole(t, currentUser?.id);
                 return (
                   <Menu.Item
                     key={t.id}
@@ -1008,14 +914,7 @@ export function SpacePage() {
                     }}
                   >
                     <div className="flex w-full items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="truncate text-[13px] text-primary">{t.name}</div>
-                        {myRole && (
-                          <div className="text-[11px] text-tertiary">
-                            {teamRoleLabel(myRole)}
-                          </div>
-                        )}
-                      </div>
+                      <span className="truncate text-[13px]">{t.name}</span>
                       {isSelected && <Check className="size-3.5 shrink-0 text-primary" />}
                     </div>
                   </Menu.Item>
@@ -1032,7 +931,7 @@ export function SpacePage() {
               >
                 <div className="flex items-center gap-2 text-[13px]">
                   <Group className="size-4 text-secondary" />
-                  <span>管理团队与项目</span>
+                  <span>团队与项目</span>
                 </div>
               </Menu.Item>
             </Menu.Content>
@@ -1055,22 +954,17 @@ export function SpacePage() {
                 ? 'var(--se-sidebar-title)'
                 : 'var(--se-sidebar-item)',
           }}
-          className="flex h-9 w-full items-center justify-between rounded-[10px] pl-2.5 pr-1.5 text-[14px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+          className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
         >
-          <span className="flex items-center gap-2.5">
-            <Stack className="size-[16px] shrink-0 text-secondary" />
-            <span>All</span>
-          </span>
-          <span className="flex size-7 shrink-0 items-center justify-center text-[12px] text-tertiary">
-            {items.length}
-          </span>
+          <Stack className="size-[16px] shrink-0 text-secondary" />
+          <span>All</span>
         </button>
       </div>
 
       {/* 滚动区域：Project（只读权限筛选）与 Tag（个人标签） */}
       <div className="flex-1 overflow-y-auto pb-4">
-        {renderSidebarTagSection('team', 'Project', projects, projectCounts)}
-        {renderSidebarTagSection('personal', 'Tag', personalTags, personalTagCounts)}
+        {renderSidebarTagSection('team', 'Project', projects)}
+        {renderSidebarTagSection('personal', 'Tag', personalTags)}
       </div>
     </div>
   );
@@ -1208,9 +1102,21 @@ export function SpacePage() {
                     side="bottom"
                     align="end"
                     sideOffset={6}
-                    width={132}
-                    minWidth={132}
+                    width={136}
+                    minWidth={136}
                   >
+                    <Menu.Item onSelect={() => openPickerModal(activeItem, 'project')}>
+                      <div className="flex items-center gap-2 text-[13px]">
+                        <Folder className="size-4 text-secondary" />
+                        <span>可见范围</span>
+                      </div>
+                    </Menu.Item>
+                    <Menu.Item onSelect={() => openPickerModal(activeItem, 'tag')}>
+                      <div className="flex items-center gap-2 text-[13px]">
+                        <TagIcon className="size-4 text-secondary" />
+                        <span>管理标签</span>
+                      </div>
+                    </Menu.Item>
                     <Menu.Item
                       onSelect={() =>
                         openRenameModal({ id: activeItem.id, title: activeItem.title })
@@ -1264,185 +1170,118 @@ export function SpacePage() {
                     <span>{activeItem.sizeLabel}</span>
                   </div>
 
-                  {/* Project + Tag 展示与编辑区（点击 Done 保存） */}
-                  <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                    {activeItem.tags.length > 0 ? (
-                      activeItem.tags.map((proj) => (
-                        <span
-                          key={`proj-${proj}`}
-                          style={{
-                            backgroundColor: 'var(--se-row-active)',
-                            color: 'var(--se-sidebar-item)',
-                          }}
-                          className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px]"
-                        >
-                          <Folder className="size-[11px] text-tertiary" />
-                          <span>{proj}</span>
-                        </span>
-                      ))
-                    ) : (
-                      <span
-                        style={{
-                          backgroundColor: 'var(--se-row-active)',
-                          color: 'var(--se-sidebar-item)',
-                        }}
-                        className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px]"
-                      >
-                        <Globe className="size-[11px] text-tertiary" />
-                        <span>通用</span>
+                  {/* 可见范围与管理标签（分两行展示与编辑） */}
+                  <div className="mt-3.5 space-y-2">
+                    {/* 第一行：可见范围 */}
+                    <div className="flex items-start gap-3">
+                      <span className="mt-0.5 w-[56px] shrink-0 text-[12px] text-tertiary">
+                        可见范围
                       </span>
-                    )}
-
-                    {activeItem.personalTags.map((tag) => (
-                      <span
-                        key={`tag-${tag}`}
-                        style={{
-                          borderColor: 'var(--se-divider)',
-                          color: 'var(--color-text-secondary)',
-                        }}
-                        className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[12px]"
-                      >
-                        <TagIcon className="size-[10px] text-tertiary" />
-                        <span>{tag}</span>
-                      </span>
-                    ))}
-
-                    {!detailTagEditorOpen && (
-                      <button
-                        type="button"
-                        onClick={() => openDetailTagEditor(activeItem)}
-                        style={{ borderColor: 'var(--se-divider)' }}
-                        className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[12px] text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
-                      >
-                        <Plus className="size-[11px]" />
-                        <span>
-                          {activeItem.tags.length + activeItem.personalTags.length > 0
-                            ? '编辑项目 / 标签'
-                            : '添加项目 / 标签'}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-
-                  {detailTagEditorOpen && (
-                    <div className="mt-3 space-y-3.5">
-                      {/* Project（仅从当前团队已有项目中勾选） */}
-                      <div className="space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-                          <span className="flex items-center gap-1.5 font-medium text-secondary">
-                            <Folder className="size-[13px] text-tertiary" />
-                            <span>Project（可见范围）</span>
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                        {activeItem.tags.map((proj) => (
+                          <span
+                            key={`proj-${proj}`}
+                            style={{
+                              backgroundColor: 'var(--se-row-active)',
+                              color: 'var(--se-sidebar-item)',
+                            }}
+                            className="inline-flex items-center gap-1 rounded-full pl-2.5 pr-1.5 py-0.5 text-[12px]"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => openPickerModal(activeItem, 'project')}
+                              className="inline-flex items-center gap-1 transition-opacity hover:opacity-80 cursor-pointer"
+                            >
+                              {proj === GENERAL_SCOPE_TAG ? (
+                                <Globe className="size-[11px] text-tertiary" />
+                              ) : (
+                                <Folder className="size-[11px] text-tertiary" />
+                              )}
+                              <span>{proj}</span>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`移除可见范围 ${proj}`}
+                              title={`移除 ${proj}`}
+                              onClick={() =>
+                                void updateItemTags(activeItem.id, {
+                                  tags: activeItem.tags.filter((t) => t !== proj),
+                                })
+                              }
+                              className="flex size-4 items-center justify-center rounded-full text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                            >
+                              <CloseBold className="size-[9px]" />
+                            </button>
                           </span>
-                          <span className="text-[11.5px] text-tertiary">
-                            {detailTagDraft.team.length === 0
-                              ? '未选项目时团队全员可见'
-                              : '参与任一所选项目的成员可见'}
-                          </span>
-                        </div>
-                        {projects.length > 0 ? (
-                          <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
-                            {projects.map((t) => {
-                              const active = detailTagDraft.team.includes(t);
-                              return (
-                                <button
-                                  key={t}
-                                  type="button"
-                                  onClick={() => toggleQuickTagInDetail('team', t)}
-                                  style={{
-                                    backgroundColor: active
-                                      ? 'var(--se-row-active)'
-                                      : 'transparent',
-                                    borderColor: 'var(--se-divider)',
-                                    color: active
-                                      ? 'var(--se-sidebar-title)'
-                                      : 'var(--color-text-secondary)',
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
-                                >
-                                  {active ? (
-                                    <Check className="size-[11px]" />
-                                  ) : (
-                                    <Folder className="size-[11px] text-tertiary" />
-                                  )}
-                                  <span>{t}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <div className="text-[12px] text-tertiary">
-                            暂未加入任何项目权限群，条目保持团队全员可见（可在 Team 中管理项目）
-                          </div>
-                        )}
-                      </div>
+                        ))}
 
-                      {/* Tag */}
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-1.5 text-[12px] font-medium text-secondary">
-                          <TagIcon className="size-[13px] text-tertiary" />
-                          <span>Tag</span>
-                        </div>
-                        <TagInput
-                          size="md"
-                          value={detailTagDraft.personal.map((t) => ({ value: t, valid: true }))}
-                          onChange={(nextTags) =>
-                            updateDetailTagScopeDraft(
-                              'personal',
-                              nextTags.map((t) => t.value),
-                            )
-                          }
-                          placeholder="输入 Tag 后按回车或逗号…"
-                          delimiters={[',', '，', ' ']}
-                        />
-                        {personalTags.length > 0 && (
-                          <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
-                            {personalTags.map((t) => {
-                              const active = detailTagDraft.personal.includes(t);
-                              return (
-                                <button
-                                  key={t}
-                                  type="button"
-                                  onClick={() => toggleQuickTagInDetail('personal', t)}
-                                  style={{
-                                    backgroundColor: active ? 'var(--se-row-active)' : 'transparent',
-                                    borderColor: 'var(--se-divider)',
-                                    color: active
-                                      ? 'var(--se-sidebar-title)'
-                                      : 'var(--color-text-secondary)',
-                                  }}
-                                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
-                                >
-                                  {active && <Check className="size-[11px]" />}
-                                  <span>{t}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="flex items-center justify-end gap-2">
-                        <Button
-                          variant="soft"
-                          color="secondary"
-                          size="xs"
-                          pill={false}
-                          onClick={() => setDetailTagEditorOpen(false)}
+                        <button
+                          type="button"
+                          onClick={() => openPickerModal(activeItem, 'project')}
+                          aria-label="设置可见范围"
+                          title="设置可见范围"
+                          style={{ borderColor: 'var(--se-divider)' }}
+                          className="inline-flex h-[24px] items-center gap-1 rounded-full border border-dashed px-2 text-[12px] text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
                         >
-                          Cancel
-                        </Button>
-                        <Button
-                          variant="solid"
-                          color="primary"
-                          size="xs"
-                          pill={false}
-                          onClick={commitDetailTagEditor}
-                        >
-                          Done
-                        </Button>
+                          <Plus className="size-[11px]" />
+                          {activeItem.tags.length === 0 && <span>添加</span>}
+                        </button>
                       </div>
                     </div>
-                  )}
+
+                    {/* 第二行：管理标签 */}
+                    <div className="flex items-start gap-3">
+                      <span className="mt-0.5 w-[56px] shrink-0 text-[12px] text-tertiary">
+                        管理标签
+                      </span>
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                        {activeItem.personalTags.map((tag) => (
+                          <span
+                            key={`tag-${tag}`}
+                            style={{
+                              borderColor: 'var(--se-divider)',
+                              color: 'var(--color-text-secondary)',
+                            }}
+                            className="inline-flex items-center gap-1 rounded-full border pl-2.5 pr-1.5 py-0.5 text-[12px]"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => openPickerModal(activeItem, 'tag')}
+                              className="inline-flex items-center gap-1 transition-colors hover:text-primary cursor-pointer"
+                            >
+                              <TagIcon className="size-[10px] text-tertiary" />
+                              <span>{tag}</span>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`移除标签 ${tag}`}
+                              title={`移除 ${tag}`}
+                              onClick={() =>
+                                void updateItemTags(activeItem.id, {
+                                  personalTags: activeItem.personalTags.filter((t) => t !== tag),
+                                })
+                              }
+                              className="flex size-4 items-center justify-center rounded-full text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                            >
+                              <CloseBold className="size-[9px]" />
+                            </button>
+                          </span>
+                        ))}
+
+                        <button
+                          type="button"
+                          onClick={() => openPickerModal(activeItem, 'tag')}
+                          aria-label="管理标签"
+                          title="管理标签"
+                          style={{ borderColor: 'var(--se-divider)' }}
+                          className="inline-flex h-[24px] items-center gap-1 rounded-full border border-dashed px-2 text-[12px] text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                        >
+                          <Plus className="size-[11px]" />
+                          {activeItem.personalTags.length === 0 && <span>添加</span>}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 {/* 正文区：文档所见即所得直接编辑，会议与群聊只读保真 */}
@@ -1769,26 +1608,20 @@ export function SpacePage() {
                                 </span>
                               )}
 
-                              {item.tags.length === 0 ? (
+                              {item.tags.slice(0, 3).map((tag) => (
                                 <span
+                                  key={`proj-${tag}`}
                                   style={{ backgroundColor: 'var(--se-row-active)' }}
                                   className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[11px] text-secondary"
                                 >
-                                  <Globe className="size-[9.5px] text-tertiary" />
-                                  <span>通用</span>
-                                </span>
-                              ) : (
-                                item.tags.slice(0, 3).map((tag) => (
-                                  <span
-                                    key={`proj-${tag}`}
-                                    style={{ backgroundColor: 'var(--se-row-active)' }}
-                                    className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[11px] text-secondary"
-                                  >
+                                  {tag === GENERAL_SCOPE_TAG ? (
+                                    <Globe className="size-[9.5px] text-tertiary" />
+                                  ) : (
                                     <Folder className="size-[9.5px] text-tertiary" />
-                                    <span>{tag}</span>
-                                  </span>
-                                ))
-                              )}
+                                  )}
+                                  <span>{tag}</span>
+                                </span>
+                              ))}
                               {item.personalTags.slice(0, 2).map((tag) => (
                                 <span
                                   key={`tag-${tag}`}
@@ -1852,7 +1685,13 @@ export function SpacePage() {
                                 width={136}
                                 minWidth={136}
                               >
-                                <Menu.Item onSelect={() => openTagModal(item)}>
+                                <Menu.Item onSelect={() => openPickerModal(item, 'project')}>
+                                  <div className="flex items-center gap-2 text-[13px]">
+                                    <Folder className="size-4 text-secondary" />
+                                    <span>可见范围</span>
+                                  </div>
+                                </Menu.Item>
+                                <Menu.Item onSelect={() => openPickerModal(item, 'tag')}>
                                   <div className="flex items-center gap-2 text-[13px]">
                                     <TagIcon className="size-4 text-secondary" />
                                     <span>管理标签</span>
@@ -1923,38 +1762,34 @@ export function SpacePage() {
                           )}
                         </p>
 
-                        <div className="mt-3 flex flex-wrap gap-1.5">
-                          {item.tags.length === 0 ? (
-                            <span
-                              style={{ backgroundColor: 'var(--se-row-active)' }}
-                              className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-secondary"
-                            >
-                              <Globe className="size-[9.5px] text-tertiary" />
-                              <span>通用</span>
-                            </span>
-                          ) : (
-                            item.tags.slice(0, 3).map((tag) => (
+                        {(item.tags.length > 0 || item.personalTags.length > 0) && (
+                          <div className="mt-3 flex flex-wrap gap-1.5">
+                            {item.tags.slice(0, 3).map((tag) => (
                               <span
                                 key={`proj-${tag}`}
                                 style={{ backgroundColor: 'var(--se-row-active)' }}
                                 className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] text-secondary"
                               >
-                                <Folder className="size-[9.5px] text-tertiary" />
+                                {tag === GENERAL_SCOPE_TAG ? (
+                                  <Globe className="size-[9.5px] text-tertiary" />
+                                ) : (
+                                  <Folder className="size-[9.5px] text-tertiary" />
+                                )}
                                 <span>{tag}</span>
                               </span>
-                            ))
-                          )}
-                          {item.personalTags.slice(0, 2).map((tag) => (
-                            <span
-                              key={`tag-${tag}`}
-                              style={{ borderColor: 'var(--se-divider)' }}
-                              className="inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[11px] text-secondary"
-                            >
-                              <TagIcon className="size-[9px] text-tertiary" />
-                              <span>{tag}</span>
-                            </span>
-                          ))}
-                        </div>
+                            ))}
+                            {item.personalTags.slice(0, 2).map((tag) => (
+                              <span
+                                key={`tag-${tag}`}
+                                style={{ borderColor: 'var(--se-divider)' }}
+                                className="inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 text-[11px] text-secondary"
+                              >
+                                <TagIcon className="size-[9px] text-tertiary" />
+                                <span>{tag}</span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
                       </button>
 
                       <div
@@ -1991,7 +1826,13 @@ export function SpacePage() {
                             width={136}
                             minWidth={136}
                           >
-                            <Menu.Item onSelect={() => openTagModal(item)}>
+                            <Menu.Item onSelect={() => openPickerModal(item, 'project')}>
+                              <div className="flex items-center gap-2 text-[13px]">
+                                <Folder className="size-4 text-secondary" />
+                                <span>可见范围</span>
+                              </div>
+                            </Menu.Item>
+                            <Menu.Item onSelect={() => openPickerModal(item, 'tag')}>
                               <div className="flex items-center gap-2 text-[13px]">
                                 <TagIcon className="size-4 text-secondary" />
                                 <span>管理标签</span>
@@ -2101,156 +1942,209 @@ export function SpacePage() {
         </div>
       )}
 
-      {/* 管理标签弹窗 */}
-      {taggingItem && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4"
-          onClick={() => setTaggingItemId(null)}
-        >
+      {/* 可见范围 / 管理标签独立可搜索滚动选择弹窗 */}
+      {pickerModal && pickerItem && (() => {
+        const isProjectMode = pickerModal.mode === 'project';
+        const kw = pickerSearch.trim().toLowerCase();
+        const cleanedQuery = pickerSearch.trim().replace(/^#/, '');
+
+        const allOptions = isProjectMode
+          ? selectableProjects
+          : Array.from(new Set([...personalTags, ...pickerDraft]));
+        const filteredOptions = kw
+          ? allOptions.filter((name) => name.toLowerCase().includes(kw))
+          : allOptions;
+        const showGeneralOption = isProjectMode && (!kw || GENERAL_SCOPE_TAG.includes(kw));
+        const canCreateTag =
+          !isProjectMode &&
+          Boolean(cleanedQuery) &&
+          !allOptions.some((name) => name.toLowerCase() === cleanedQuery.toLowerCase());
+        const isGeneralSelected = isProjectMode && pickerDraft.includes(GENERAL_SCOPE_TAG);
+
+        return (
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="space-tag-title"
-            style={{
-              backgroundColor: 'var(--se-card-bg)',
-              borderColor: 'var(--se-divider)',
-              boxShadow: 'var(--se-popover-shadow)',
-            }}
-            className="w-full max-w-[420px] rounded-[16px] border p-5"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4"
+            onClick={() => setPickerModal(null)}
           >
-            <div className="flex items-center justify-between gap-2">
-              <h2 id="space-tag-title" className="truncate text-[15px] font-semibold text-primary">
-                管理项目 / 标签 · {taggingItem.title}
-              </h2>
-              <button
-                type="button"
-                aria-label="关闭"
-                onClick={() => setTaggingItemId(null)}
-                className="flex size-7 shrink-0 items-center justify-center rounded-md text-secondary hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
-              >
-                <CloseBold className="size-[13px]" />
-              </button>
-            </div>
-
-            <p className="mt-1.5 text-[12.5px] text-tertiary">
-              Project 决定团队内的可见范围，Tag 仅用于你的个人整理；点击 Done 保存。
-            </p>
-
-            {/* Project（仅从已有项目中勾选） */}
-            <div className="mt-4 space-y-2">
-              <div className="flex items-center justify-between gap-2 text-[12px]">
-                <span className="flex items-center gap-1.5 font-medium text-secondary">
-                  <Folder className="size-[13px] text-tertiary" />
-                  <span>Project（可见范围）</span>
-                </span>
-                <span className="text-[11.5px] text-tertiary">
-                  {tagModalDraft.team.length === 0 ? '全员可见' : '任一项目成员可见'}
-                </span>
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="space-picker-title"
+              style={{
+                backgroundColor: 'var(--se-card-bg)',
+                borderColor: 'var(--se-divider)',
+                boxShadow: 'var(--se-popover-shadow)',
+              }}
+              className="flex w-full max-w-[360px] flex-col rounded-[16px] border p-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* 顶栏 */}
+              <div className="flex shrink-0 items-center justify-between gap-2">
+                <h2 id="space-picker-title" className="text-[15px] font-semibold text-primary">
+                  {isProjectMode ? '可见范围' : '管理标签'}
+                </h2>
+                <button
+                  type="button"
+                  aria-label="关闭"
+                  onClick={() => setPickerModal(null)}
+                  className="flex size-7 shrink-0 items-center justify-center rounded-md text-secondary hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                >
+                  <CloseBold className="size-[13px]" />
+                </button>
               </div>
-              {projects.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5 pt-0.5">
-                  {projects.map((t) => {
-                    const active = tagModalDraft.team.includes(t);
-                    return (
+
+              {/* 紧凑搜索框 */}
+              <div className="mt-3 shrink-0">
+                <Input
+                  ref={pickerSearchInputRef}
+                  size="md"
+                  variant="outline"
+                  value={pickerSearch}
+                  onChange={(e) => setPickerSearch(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing && canCreateTag) {
+                      e.preventDefault();
+                      addNewTagInPicker(cleanedQuery);
+                    }
+                  }}
+                  placeholder={isProjectMode ? '搜索项目' : '搜索或新建标签'}
+                  startAdornment={<Search className="size-[14px] text-tertiary" />}
+                  endAdornment={
+                    pickerSearch ? (
                       <button
-                        key={t}
                         type="button"
-                        onClick={() => toggleQuickTagInModal('team', t)}
-                        style={{
-                          backgroundColor: active ? 'var(--se-row-active)' : 'transparent',
-                          borderColor: 'var(--se-divider)',
-                          color: active
-                            ? 'var(--se-sidebar-title)'
-                            : 'var(--color-text-secondary)',
-                        }}
-                        className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[12px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+                        aria-label="清空搜索"
+                        onClick={() => setPickerSearch('')}
+                        className="flex items-center text-tertiary hover:text-primary cursor-pointer"
                       >
-                        {active ? (
-                          <Check className="size-[11px]" />
+                        <CloseBold className="size-[11px]" />
+                      </button>
+                    ) : undefined
+                  }
+                />
+              </div>
+
+              {/* 固定高度可滚动紧凑列表（卡片大小恒定，支持滚轮顺滑滚动查看大量项目/标签） */}
+              <div className="mt-2.5 h-[300px] space-y-0.5 overflow-y-auto overscroll-contain pr-0.5">
+                {showGeneralOption && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => togglePickerOption(GENERAL_SCOPE_TAG)}
+                      style={{
+                        backgroundColor: isGeneralSelected ? 'var(--se-row-active)' : undefined,
+                        color: isGeneralSelected
+                          ? 'var(--se-sidebar-title)'
+                          : 'var(--se-sidebar-item)',
+                      }}
+                      className="flex h-9 w-full items-center justify-between gap-2 rounded-[9px] px-2.5 text-left text-[13.5px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <Globe
+                          className={`size-[14px] shrink-0 ${
+                            isGeneralSelected ? 'text-primary' : 'text-secondary'
+                          }`}
+                        />
+                        <span className="truncate font-medium">通用</span>
+                      </span>
+                      {isGeneralSelected && <Check className="size-[15px] shrink-0 text-primary" />}
+                    </button>
+
+                    {filteredOptions.length > 0 && (
+                      <div
+                        aria-hidden="true"
+                        style={{ borderColor: 'var(--se-divider)' }}
+                        className="mx-2 my-1 border-t border-dashed"
+                      />
+                    )}
+                  </>
+                )}
+
+                {canCreateTag && (
+                  <button
+                    type="button"
+                    onClick={() => addNewTagInPicker(cleanedQuery)}
+                    className="flex h-9 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-left text-[13.5px] text-primary transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+                  >
+                    <Plus className="size-[14px] shrink-0 text-secondary" />
+                    <span className="truncate">新建「{cleanedQuery}」</span>
+                  </button>
+                )}
+
+                {filteredOptions.map((name) => {
+                  const selected = pickerDraft.includes(name);
+                  return (
+                    <button
+                      key={name}
+                      type="button"
+                      onClick={() => togglePickerOption(name)}
+                      style={{
+                        backgroundColor: selected ? 'var(--se-row-active)' : undefined,
+                        color: selected ? 'var(--se-sidebar-title)' : 'var(--se-sidebar-item)',
+                      }}
+                      className="flex h-9 w-full items-center justify-between gap-2 rounded-[9px] px-2.5 text-left text-[13.5px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        {isProjectMode ? (
+                          <Folder
+                            className={`size-[14px] shrink-0 ${
+                              selected ? 'text-primary' : 'text-tertiary'
+                            }`}
+                          />
                         ) : (
-                          <Folder className="size-[11px] text-tertiary" />
+                          <TagIcon
+                            className={`size-[14px] shrink-0 ${
+                              selected ? 'text-primary' : 'text-tertiary'
+                            }`}
+                          />
                         )}
-                        <span>{t}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="text-[12px] text-tertiary">
-                  暂未加入项目权限群，条目保持团队全员可见
-                </div>
-              )}
-            </div>
+                        <span className="truncate">{name}</span>
+                      </span>
+                      {selected && <Check className="size-[15px] shrink-0 text-primary" />}
+                    </button>
+                  );
+                })}
 
-            {/* Tag */}
-            <div className="mt-4 space-y-2">
-              <div className="flex items-center gap-1.5 text-[12px] font-medium text-secondary">
-                <TagIcon className="size-[13px] text-tertiary" />
-                <span>Tag</span>
+                {!showGeneralOption && !canCreateTag && filteredOptions.length === 0 && (
+                  <div className="flex h-full items-center justify-center text-[12.5px] text-tertiary">
+                    {isProjectMode ? '无匹配项目' : '无匹配标签'}
+                  </div>
+                )}
               </div>
-              <TagInput
-                size="md"
-                value={tagModalDraft.personal.map((t) => ({ value: t, valid: true }))}
-                onChange={(nextTags) =>
-                  updateTagModalScopeDraft(
-                    'personal',
-                    nextTags.map((t) => t.value),
-                  )
-                }
-                placeholder="输入 Tag 后按回车或逗号…"
-                delimiters={[',', '，', ' ']}
-              />
-              {personalTags.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-0.5">
-                  {personalTags.map((t) => {
-                    const active = tagModalDraft.personal.includes(t);
-                    return (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => toggleQuickTagInModal('personal', t)}
-                        style={{
-                          backgroundColor: active ? 'var(--se-row-active)' : 'transparent',
-                          borderColor: 'var(--se-divider)',
-                          color: active
-                            ? 'var(--se-sidebar-title)'
-                            : 'var(--color-text-secondary)',
-                        }}
-                        className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[12px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
-                      >
-                        {active && <Check className="size-[11px]" />}
-                        <span>{t}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
 
-            <div className="mt-5 flex justify-end gap-2">
-              <Button
-                variant="soft"
-                color="secondary"
-                size="sm"
-                pill={false}
-                onClick={() => setTaggingItemId(null)}
+              {/* 底栏 */}
+              <div
+                style={{ borderColor: 'var(--se-divider)' }}
+                className="mt-3.5 flex shrink-0 items-center justify-between border-t pt-3"
               >
-                Cancel
-              </Button>
-              <Button
-                variant="solid"
-                color="primary"
-                size="sm"
-                pill={false}
-                onClick={commitTagModal}
-              >
-                Done
-              </Button>
+                <span className="text-[12px] text-tertiary">
+                  {pickerDraft.length > 0 ? `已选 ${pickerDraft.length} 项` : '未选择'}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="soft"
+                    color="secondary"
+                    size="sm"
+                    pill={false}
+                    onClick={() => setPickerModal(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="solid"
+                    color="primary"
+                    size="sm"
+                    pill={false}
+                    onClick={commitPickerModal}
+                  >
+                    Done
+                  </Button>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* 删除确认弹窗（与 Chat 保持一致） */}
       {deletingItem && (

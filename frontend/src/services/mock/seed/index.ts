@@ -1097,7 +1097,7 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
 - 团队文档、会议纪要与群聊记录会持续沉淀在 Space 中，未绑定具体项目的通用资料对全体团队成员可见。
 - 遇到不同时间点的口径差异时，可在 Chat 中直接提问核对各来源原文及时间。`,
     projectId: 'general',
-    tags: [],
+    tags: ['通用'],
     personalTags: ['常用'],
     sourceKind: 'manual',
     authorName: '沈明远',
@@ -1126,7 +1126,7 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
 **10:58 · 沈明远**  
 已更新，紧急跨组协防统一按 12 小时内首响执行，排班在协作手册里直接查。`,
     projectId: 'general',
-    tags: [],
+    tags: ['通用'],
     personalTags: [],
     sourceKind: 'external_auto',
     authorName: '飞书群同步',
@@ -1233,7 +1233,7 @@ export const SEED_SPACE_ITEMS: SpaceItem[] = [
 ## 2. 告警响应
 P0 告警须在 **5 分钟内** 认领，15 分钟内给出初步止损方案。`,
     projectId: 'general',
-    tags: [],
+    tags: ['通用'],
     personalTags: ['常用'],
     sourceKind: 'manual',
     authorName: '沈明远',

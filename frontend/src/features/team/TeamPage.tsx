@@ -466,13 +466,11 @@ export function TeamPage() {
               side="bottom"
               align="end"
               sideOffset={6}
-              width={224}
-              minWidth={224}
+              width={176}
+              minWidth={176}
             >
-              <div className="px-2 py-1 text-[11px] font-medium text-tertiary">我的团队</div>
               {teams.map((t) => {
                 const isSelected = t.id === activeTeam.id;
-                const myRole = getMemberRole(t, currentUser?.id);
                 return (
                   <Menu.Item
                     key={t.id}
@@ -482,12 +480,7 @@ export function TeamPage() {
                     }}
                   >
                     <div className="flex w-full items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="truncate text-[13px] text-primary">{t.name}</div>
-                        {myRole && (
-                          <div className="text-[11px] text-tertiary">{roleLabel(myRole)}</div>
-                        )}
-                      </div>
+                      <span className="truncate text-[13px]">{t.name}</span>
                       {isSelected && <Check className="size-3.5 shrink-0 text-primary" />}
                     </div>
                   </Menu.Item>

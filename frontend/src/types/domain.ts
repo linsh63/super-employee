@@ -346,7 +346,7 @@ export interface SpaceItem {
   content: string;
   /** 兼容历史字段（主权限过滤由 teamId + tags 项目边界决定） */
   projectId: string;
-  /** 关联的 Project 列表：空数组表示团队全员可见（通用资料）；非空表示参与其中任一项目的成员可见 */
+  /** 关联的可见范围列表：默认空数组（未分配）；包含「通用」表示全员可见；包含项目名表示参与任一所选项目的成员可见 */
   tags: string[];
   /** 个人私有标签（不影响可见范围权限） */
   personalTags: string[];

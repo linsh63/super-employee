@@ -610,8 +610,8 @@ export const coreMockService: ICoreServices = {
       return mockSpaceItems
         .filter((item) => {
           if (item.teamId !== team.id) return false;
-          // 0 个 Project = 团队通用资料，加入团队全员可见；>=1 个 Project = 参与其中任一项目（专属权限群）的成员可见
-          if (item.tags.length === 0) return true;
+          // 空数组表示未设置范围（原型保留可见便于继续分配）；「通用」全员可见；指定项目时参与任一项目可见
+          if (item.tags.length === 0 || item.tags.includes('通用')) return true;
           return item.tags.some((projName) => visibleProjects.has(projName));
         })
         .sort((a, b) => b.updatedOrder - a.updatedOrder)
@@ -632,7 +632,9 @@ export const coreMockService: ICoreServices = {
       const visibleItems = mockSpaceItems.filter(
         (item) =>
           item.teamId === team.id &&
-          (item.tags.length === 0 || item.tags.some((p) => visibleProjectSet.has(p))),
+          (item.tags.length === 0 ||
+            item.tags.includes('通用') ||
+            item.tags.some((p) => visibleProjectSet.has(p))),
       );
       const personalSet = new Set<string>();
       for (const item of visibleItems) {
@@ -690,10 +692,10 @@ export const coreMockService: ICoreServices = {
     async createDocument({ userId, teamId, title, content, tags = [], personalTags = [] }) {
       const user = findUserOrFallback(userId);
       const team = mockTeams.find((t) => t.id === teamId);
-      const validTeamProjects = new Set(team?.projects.map((p) => p.name) ?? []);
+      const validScopes = new Set(['通用', ...(team?.projects.map((p) => p.name) ?? [])]);
       const cleanTags = tags
         .map((t) => t.trim().replace(/^#/, ''))
-        .filter((t) => Boolean(t) && validTeamProjects.has(t));
+        .filter((t) => Boolean(t) && validScopes.has(t));
       const cleanPersonal = personalTags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean);
       const nextOrder =
         mockSpaceItems.reduce((max, item) => Math.max(max, item.updatedOrder), 100) + 1;
@@ -731,10 +733,10 @@ export const coreMockService: ICoreServices = {
     }) {
       const user = findUserOrFallback(userId);
       const team = mockTeams.find((t) => t.id === teamId);
-      const validTeamProjects = new Set(team?.projects.map((p) => p.name) ?? []);
+      const validScopes = new Set(['通用', ...(team?.projects.map((p) => p.name) ?? [])]);
       const cleanTags = tags
         .map((t) => t.trim().replace(/^#/, ''))
-        .filter((t) => Boolean(t) && validTeamProjects.has(t));
+        .filter((t) => Boolean(t) && validScopes.has(t));
       const cleanPersonal = personalTags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean);
       const nextOrder =
         mockSpaceItems.reduce((max, item) => Math.max(max, item.updatedOrder), 100) + 1;
@@ -812,20 +814,33 @@ export const coreMockService: ICoreServices = {
     },
     async updateItemTags(itemId: string, { tags, personalTags }) {
       const existing = mockSpaceItems.find((it) => it.id === itemId);
-      const team = existing ? mockTeams.find((t) => t.id === existing.teamId) : undefined;
-      const validTeamProjects = new Set(team?.projects.map((p) => p.name) ?? []);
-      const cleanTags = Array.from(
-        new Set(
-          tags
-            .map((t) => t.trim().replace(/^#/, ''))
-            .filter((t) => Boolean(t) && (validTeamProjects.size === 0 || validTeamProjects.has(t))),
-        ),
-      );
-      const cleanPersonal = Array.from(
-        new Set(personalTags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)),
-      );
+      if (!existing) return;
+      const team = mockTeams.find((t) => t.id === existing.teamId);
+      const validScopes = new Set(['通用', ...(team?.projects.map((p) => p.name) ?? [])]);
+      const cleanTags =
+        tags !== undefined
+          ? Array.from(
+              new Set(
+                tags
+                  .map((t) => t.trim().replace(/^#/, ''))
+                  .filter((t) => Boolean(t) && validScopes.has(t)),
+              ),
+            )
+          : undefined;
+      const cleanPersonal =
+        personalTags !== undefined
+          ? Array.from(
+              new Set(personalTags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)),
+            )
+          : undefined;
       mockSpaceItems = mockSpaceItems.map((item) =>
-        item.id === itemId ? { ...item, tags: cleanTags, personalTags: cleanPersonal } : item,
+        item.id === itemId
+          ? {
+              ...item,
+              tags: cleanTags ?? item.tags,
+              personalTags: cleanPersonal ?? item.personalTags,
+            }
+          : item,
       );
     },
     async deleteItem(itemId: string) {

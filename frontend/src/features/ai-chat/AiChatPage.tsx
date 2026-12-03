@@ -343,7 +343,7 @@ export function AiChatPage() {
       </div>
 
       {/* Chats 分组标题 */}
-      <div className="mt-5 mb-1.5 px-4 text-[12px] font-medium text-tertiary">Chats</div>
+      <div className="mt-5 mb-1.5 px-4 text-[13px] font-medium text-tertiary">Chats</div>
 
       {/* 历史会话列表 */}
       <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">

@@ -117,9 +117,13 @@ export interface ISpaceService {
     content: string;
   }): Promise<SpaceItem>;
   renameItem(itemId: string, title: string): Promise<void>;
+  /**
+   * 分别更新 Project 可见范围（tags）或个人标签（personalTags）。
+   * 仅更新 tags 时由后端校验队长/管理员权限；仅更新 personalTags 时所有成员可修改自身标签。
+   */
   updateItemTags(
     itemId: string,
-    payload: { tags: string[]; personalTags: string[] },
+    payload: { tags?: string[]; personalTags?: string[] },
   ): Promise<void>;
   deleteItem(itemId: string): Promise<void>;
 }

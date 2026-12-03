@@ -3,8 +3,9 @@ import { services } from '@/services/registry';
 import { useAsyncTaskStore } from '@/stores/useAsyncTaskStore';
 import type { SpaceItem, SpaceTagScope } from '@/types/domain';
 
-/** Space 侧边栏 Project 分组中「通用（无项目绑定，全员可见）」筛选标识 */
-export const GENERAL_PROJECT_FILTER = '__general__';
+/** 内置「通用」可见范围标签（显式勾选，不再把空数组自动视为通用） */
+export const GENERAL_SCOPE_TAG = '通用';
+export const GENERAL_PROJECT_FILTER = GENERAL_SCOPE_TAG;
 
 export interface SpaceLocateTarget {
   itemId: string;
@@ -63,7 +64,7 @@ interface SpaceState {
   renameItem: (itemId: string, title: string) => Promise<void>;
   updateItemTags: (
     itemId: string,
-    payload: { tags: string[]; personalTags: string[] },
+    payload: { tags?: string[]; personalTags?: string[] },
   ) => Promise<void>;
   deleteItem: (itemId: string) => Promise<void>;
 }
@@ -265,10 +266,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   },
 
   async createDocument(userId, teamId, initialFilters) {
-    const tags =
-      initialFilters?.project && initialFilters.project !== GENERAL_PROJECT_FILTER
-        ? [initialFilters.project]
-        : [];
+    const tags = initialFilters?.project ? [initialFilters.project] : [];
     const personalTags = initialFilters?.tag ? [initialFilters.tag] : [];
     const created = await services.core.space.createDocument({
       userId,
@@ -280,7 +278,6 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
     });
     set((state) => ({
       items: [created, ...state.items],
-      projects: Array.from(new Set([...state.projects, ...created.tags])),
       personalTags: Array.from(new Set([...state.personalTags, ...created.personalTags])),
       activeItemId: created.id,
       editingOnOpen: true,
@@ -291,10 +288,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
 
   async uploadFiles(userId, teamId, files, initialFilters) {
     const taskStore = useAsyncTaskStore.getState();
-    const initialProjects =
-      initialFilters?.project && initialFilters.project !== GENERAL_PROJECT_FILTER
-        ? [initialFilters.project]
-        : [];
+    const initialProjects = initialFilters?.project ? [initialFilters.project] : [];
     const initialPersonalTags = initialFilters?.tag ? [initialFilters.tag] : [];
 
     for (const file of files) {
@@ -325,7 +319,6 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
 
       set((state) => ({
         items: [item, ...state.items],
-        projects: Array.from(new Set([...state.projects, ...item.tags])),
         personalTags: Array.from(new Set([...state.personalTags, ...item.personalTags])),
       }));
 
@@ -366,17 +359,28 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   },
 
   async updateItemTags(itemId, { tags, personalTags }) {
-    const cleanProjects = Array.from(
-      new Set(tags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)),
-    );
-    const cleanPersonal = Array.from(
-      new Set(personalTags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)),
-    );
+    const cleanProjects =
+      tags !== undefined
+        ? Array.from(new Set(tags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)))
+        : undefined;
+    const cleanPersonal =
+      personalTags !== undefined
+        ? Array.from(new Set(personalTags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)))
+        : undefined;
     set((state) => ({
       items: state.items.map((it) =>
-        it.id === itemId ? { ...it, tags: cleanProjects, personalTags: cleanPersonal } : it,
+        it.id === itemId
+          ? {
+              ...it,
+              tags: cleanProjects ?? it.tags,
+              personalTags: cleanPersonal ?? it.personalTags,
+            }
+          : it,
       ),
-      personalTags: Array.from(new Set([...state.personalTags, ...cleanPersonal])),
+      personalTags:
+        cleanPersonal !== undefined
+          ? Array.from(new Set([...state.personalTags, ...cleanPersonal]))
+          : state.personalTags,
     }));
     await services.core.space.updateItemTags(itemId, {
       tags: cleanProjects,

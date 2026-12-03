@@ -249,9 +249,12 @@ export const coreApiService: ICoreServices = {
       });
     },
     async updateItemTags(itemId, { tags, personalTags }) {
+      const body: Record<string, string[]> = {};
+      if (tags !== undefined) body.tags = tags;
+      if (personalTags !== undefined) body.personal_tags = personalTags;
       await apiRequest(`/space/items/${encodeURIComponent(itemId)}/tags`, {
         method: 'PATCH',
-        body: JSON.stringify({ tags, personal_tags: personalTags }),
+        body: JSON.stringify(body),
       });
     },
     async deleteItem(itemId) {
