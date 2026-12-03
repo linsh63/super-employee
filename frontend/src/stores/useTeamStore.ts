@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { NewExternalGroupInput } from '@/services/contracts/core';
 import { services } from '@/services/registry';
-import { useSpaceStore } from '@/stores/useSpaceStore';
+import { clearSpaceSession, useSpaceStore } from '@/stores/useSpaceStore';
 import type {
   ProjectDataSource,
   TeamMember,
@@ -109,13 +109,17 @@ interface TeamState {
   deleteProject: (teamId: string, projectId: string) => Promise<void>;
 }
 
+let teamLoadSequence = 0;
+
 export const useTeamStore = create<TeamState>((set, get) => ({
   teams: [],
   activeTeamId: null,
   loadedForUserId: null,
 
   async loadTeams(userId) {
+    const sequence = ++teamLoadSequence;
     const teams = await services.core.team.listTeams(userId);
+    if (sequence !== teamLoadSequence) return;
     const currentActiveId = get().activeTeamId;
     const nextActiveId =
       currentActiveId && teams.some((t) => t.id === currentActiveId)
@@ -202,6 +206,12 @@ export const useTeamStore = create<TeamState>((set, get) => ({
 
   async createProject(teamId, params) {
     const created = await services.core.team.createProject(teamId, params);
+    const userId = get().loadedForUserId;
+    if (services.mode === 'api' && userId) {
+      await get().loadTeams(userId);
+      refreshSpaceIfActive(teamId);
+      return created;
+    }
     set((state) => ({
       teams: state.teams.map((team) => {
         if (team.id !== teamId) return team;
@@ -272,6 +282,12 @@ export const useTeamStore = create<TeamState>((set, get) => ({
       boundGroupIds,
       newExternalGroups,
     );
+    const userId = get().loadedForUserId;
+    if (services.mode === 'api' && userId) {
+      await get().loadTeams(userId);
+      refreshSpaceIfActive(teamId);
+      return;
+    }
     const nextBound = boundGroupIds.slice(0, 1);
     set((state) => ({
       teams: state.teams.map((team) => {
@@ -316,6 +332,11 @@ export const useTeamStore = create<TeamState>((set, get) => ({
       dataSources,
       newExternalGroups,
     );
+    const userId = get().loadedForUserId;
+    if (services.mode === 'api' && userId) {
+      await get().loadTeams(userId);
+      return;
+    }
     set((state) => ({
       teams: state.teams.map((team) => {
         if (team.id !== teamId) return team;
@@ -356,3 +377,9 @@ export const useTeamStore = create<TeamState>((set, get) => ({
     refreshSpaceIfActive(teamId);
   },
 }));
+
+export function clearTeamSession() {
+  teamLoadSequence += 1;
+  useTeamStore.setState(useTeamStore.getInitialState());
+  clearSpaceSession();
+}

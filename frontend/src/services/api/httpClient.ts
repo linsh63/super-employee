@@ -26,6 +26,12 @@ export interface ApiRequestOptions extends Omit<RequestInit, 'headers'> {
   headers?: Record<string, string>;
 }
 
+export class ApiError extends Error {
+  constructor(public readonly status: number, path: string) {
+    super(`API 请求失败 (${status}): ${path}`);
+  }
+}
+
 /**
  * 预留给 FastAPI (/api/v1) 对接的统一请求器，自动注入 Bearer Token
  */
@@ -46,8 +52,9 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   });
 
   if (!response.ok) {
-    throw new Error(`API 请求失败 (${response.status}): ${path}`);
+    throw new ApiError(response.status, path);
   }
 
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }

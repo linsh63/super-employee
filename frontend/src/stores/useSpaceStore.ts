@@ -7,6 +7,27 @@ import type { SpaceItem, SpaceTagScope } from '@/types/domain';
 export const GENERAL_SCOPE_TAG = '通用';
 export const GENERAL_PROJECT_FILTER = GENERAL_SCOPE_TAG;
 
+export function resolveSpaceItem(items: SpaceItem[], id: string) {
+  return items.find((item) => item.id === id || item.sourceIds?.includes(id));
+}
+
+let loadSequence = 0;
+
+export function clearSpaceSession() {
+  loadSequence += 1;
+  useSpaceStore.setState(useSpaceStore.getInitialState());
+}
+
+function refreshWhenIndexed(item: SpaceItem) {
+  const wait = services.core.space.waitUntilReady;
+  if (!wait || item.ingestState !== 'processing') return;
+  void wait(item.id)
+    .then((ready) => useSpaceStore.setState((state) => ({
+      items: state.items.map((current) => current === item ? ready : current),
+    })))
+    .catch(() => {});
+}
+
 export interface SpaceLocateTarget {
   itemId: string;
   snippet: string;
@@ -83,15 +104,20 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   locateTarget: null,
 
   async loadSpace(userId, teamId) {
+    const sequence = ++loadSequence;
+    if (get().loadedForTeamId && get().loadedForTeamId !== teamId) {
+      set({ items: [], projects: [], personalTags: [], activeItemId: null, selectedProject: null, selectedTag: null });
+    }
     const [items, tagGroups] = await Promise.all([
       services.core.space.listItems(userId, teamId),
       services.core.space.listTags(userId, teamId),
     ]);
-    const itemIdSet = new Set(items.map((it) => it.id));
+    if (sequence !== loadSequence) return;
     const prevTeamId = get().loadedForTeamId;
     const switchedTeam = prevTeamId !== null && prevTeamId !== teamId;
     const currentActive = get().activeItemId;
     const currentLocate = get().locateTarget;
+    const targetId = currentLocate?.itemId ?? currentActive;
     const currentProject = switchedTeam ? null : get().selectedProject;
     const currentTag = switchedTeam ? null : get().selectedTag;
 
@@ -101,8 +127,8 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
       personalTags: tagGroups.personal,
       loadedForUserId: userId,
       loadedForTeamId: teamId,
-      activeItemId: currentActive && itemIdSet.has(currentActive) ? currentActive : null,
-      locateTarget: currentLocate && itemIdSet.has(currentLocate.itemId) ? currentLocate : null,
+      activeItemId: targetId ? resolveSpaceItem(items, targetId)?.id ?? null : null,
+      locateTarget: currentLocate && resolveSpaceItem(items, currentLocate.itemId) ? currentLocate : null,
       selectedProject:
         currentProject === GENERAL_PROJECT_FILTER ||
         (currentProject && tagGroups.team.includes(currentProject))
@@ -167,7 +193,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
 
   openItem(itemId, startEditing = false) {
     set({
-      activeItemId: itemId,
+      activeItemId: resolveSpaceItem(get().items, itemId)?.id ?? itemId,
       editingOnOpen: startEditing,
       locateTarget: null,
     });
@@ -176,7 +202,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   openItemWithLocate(itemId, snippet) {
     const trimmed = snippet.trim();
     set({
-      activeItemId: itemId,
+      activeItemId: resolveSpaceItem(get().items, itemId)?.id ?? itemId,
       editingOnOpen: false,
       locateTarget: trimmed ? { itemId, snippet: trimmed, nonce: Date.now() } : null,
     });
@@ -197,7 +223,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   },
 
   async createTag(tag, scope) {
-    const normalized = await services.core.space.createTag(tag, scope);
+    const normalized = await services.core.space.createTag(tag, scope, get().loadedForTeamId ?? undefined);
     if (!normalized) return '';
     set((state) =>
       scope === 'personal'
@@ -218,6 +244,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   async renameTag(oldTag, newTag, scope) {
     const next = newTag.trim().replace(/^#/, '');
     if (!next || next === oldTag) return;
+    await services.core.space.renameTag(oldTag, next, scope, get().loadedForTeamId ?? undefined);
     set((state) => ({
       projects:
         scope === 'team'
@@ -247,10 +274,10 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
           : it;
       }),
     }));
-    await services.core.space.renameTag(oldTag, next, scope);
   },
 
   async deleteTag(tag, scope) {
+    await services.core.space.deleteTag(tag, scope, get().loadedForTeamId ?? undefined);
     set((state) => ({
       projects:
         scope === 'team' ? state.projects.filter((t) => t !== tag) : state.projects,
@@ -273,7 +300,6 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
           : it;
       }),
     }));
-    await services.core.space.deleteTag(tag, scope);
   },
 
   async createDocument(userId, teamId, initialFilters) {
@@ -294,6 +320,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
       editingOnOpen: true,
       locateTarget: null,
     }));
+    refreshWhenIndexed(created);
     return created;
   },
 
@@ -303,46 +330,49 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
     const initialPersonalTags = initialFilters?.tag ? [initialFilters.tag] : [];
 
     for (const file of files) {
-      let content = '';
+      const taskId = taskStore.enqueueTask({ type: 'doc_ingest', label: `收录 ${file.name}` });
       try {
-        content = await file.text();
-      } catch {
-        content = `# ${file.name}\n\n（已收录文件，大小 ${file.size} 字节）`;
-      }
-      if (!content.trim()) {
-        content = `# ${file.name}\n\n（空文件）`;
-      }
+        let content = '';
+        if (services.mode === 'api') {
+          if (file.size > 2_000_000) throw new Error('文件超过大小限制');
+          content = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+        } else {
+          try {
+            content = await file.text();
+          } catch {
+            content = `# ${file.name}\n\n（已收录文件，大小 ${file.size} 字节）`;
+          }
+          if (!content.trim()) content = `# ${file.name}\n\n（空文件）`;
+        }
 
-      const { item, readyPromise } = await services.core.space.uploadFile({
-        userId,
-        teamId,
-        fileName: file.name,
-        content,
-        sizeBytes: file.size,
-        tags: initialProjects,
-        personalTags: initialPersonalTags,
-      });
-
-      const taskId = taskStore.enqueueTask({
-        type: 'doc_ingest',
-        label: `收录 ${file.name}`,
-      });
-
-      set((state) => ({
-        items: [item, ...state.items],
-        personalTags: Array.from(new Set([...state.personalTags, ...item.personalTags])),
-      }));
-
-      void readyPromise
-        .then((completedItem) => {
-          set((state) => ({
-            items: state.items.map((it) => (it.id === completedItem.id ? completedItem : it)),
-          }));
-          useAsyncTaskStore.getState().markCompleted(taskId);
-        })
-        .catch(() => {
-          useAsyncTaskStore.getState().markFailed(taskId);
+        const { item, readyPromise } = await services.core.space.uploadFile({
+          userId,
+          teamId,
+          fileName: file.name,
+          content,
+          sizeBytes: file.size,
+          tags: initialProjects,
+          personalTags: initialPersonalTags,
         });
+
+        set((state) => ({
+          items: [item, ...state.items],
+          personalTags: Array.from(new Set([...state.personalTags, ...item.personalTags])),
+        }));
+
+        void readyPromise
+          .then((completedItem) => {
+            set((state) => ({
+              items: state.items.map((it) => (it.id === completedItem.id ? completedItem : it)),
+            }));
+            useAsyncTaskStore.getState().markCompleted(taskId);
+          })
+          .catch(() => {
+            useAsyncTaskStore.getState().markFailed(taskId);
+          });
+      } catch {
+        useAsyncTaskStore.getState().markFailed(taskId);
+      }
     }
   },
 
@@ -358,15 +388,21 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
         .map((it) => (it.id === itemId ? updated : it))
         .sort((a, b) => b.updatedOrder - a.updatedOrder),
     }));
+    refreshWhenIndexed(updated);
   },
 
   async renameItem(itemId, title) {
     const trimmed = title.trim();
     if (!trimmed) return;
-    set((state) => ({
-      items: state.items.map((it) => (it.id === itemId ? { ...it, title: trimmed } : it)),
-    }));
     await services.core.space.renameItem(itemId, trimmed);
+    const item = get().items.find((current) => current.id === itemId);
+    if (!item) return;
+    const updated = { ...item, title: trimmed };
+    if (services.mode === 'api' && item.tags.length) updated.ingestState = 'processing';
+    set((state) => ({
+      items: state.items.map((it) => (it.id === itemId ? updated : it)),
+    }));
+    refreshWhenIndexed(updated);
   },
 
   async updateItemTags(itemId, { tags, personalTags }) {
@@ -378,6 +414,12 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
       personalTags !== undefined
         ? Array.from(new Set(personalTags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)))
         : undefined;
+    await services.core.space.updateItemTags(itemId, { tags: cleanProjects, personalTags: cleanPersonal });
+    const { loadedForUserId, loadedForTeamId } = get();
+    if (services.mode === 'api' && loadedForUserId && loadedForTeamId) {
+      await get().loadSpace(loadedForUserId, loadedForTeamId);
+      return;
+    }
     set((state) => ({
       items: state.items.map((it) =>
         it.id === itemId
@@ -393,18 +435,14 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
           ? Array.from(new Set([...state.personalTags, ...cleanPersonal]))
           : state.personalTags,
     }));
-    await services.core.space.updateItemTags(itemId, {
-      tags: cleanProjects,
-      personalTags: cleanPersonal,
-    });
   },
 
   async deleteItem(itemId) {
+    await services.core.space.deleteItem(itemId);
     set((state) => ({
       items: state.items.filter((it) => it.id !== itemId),
       activeItemId: state.activeItemId === itemId ? null : state.activeItemId,
       editingOnOpen: state.activeItemId === itemId ? false : state.editingOnOpen,
     }));
-    await services.core.space.deleteItem(itemId);
   },
 }));

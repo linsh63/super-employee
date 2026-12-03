@@ -24,7 +24,7 @@ import type {
  */
 export interface IAuthService {
   listDemoUsers(): Promise<UserProfile[]>;
-  bootstrapSession(preferredRoleId?: string): Promise<AuthSession>;
+  bootstrapSession(preferredRoleId?: string): Promise<AuthSession | null>;
   switchDemoUser(userId: string): Promise<AuthSession>;
   loginWithCredentials(username: string, password: string): Promise<AuthSession>;
   logout(): Promise<void>;
@@ -35,15 +35,16 @@ export interface IWorkspaceService {
 }
 
 export interface IChatService {
-  listSessions(userId: string): Promise<AiSession[]>;
+  listSessions(userId: string, teamId?: string): Promise<AiSession[]>;
   listOnboardingPrompts(userId: string): Promise<Array<{ id: string; tag: string; prompt: string }>>;
   askQuestion(params: {
     userId: string;
+    teamId?: string;
     sessionId: string;
     content: string;
   }): Promise<AiMessage>;
-  renameSession(sessionId: string, title: string): Promise<void>;
-  deleteSession(sessionId: string): Promise<void>;
+  renameSession(sessionId: string, title: string, teamId?: string): Promise<void>;
+  deleteSession(sessionId: string, teamId?: string): Promise<void>;
 }
 
 export interface IMessageService {
@@ -119,11 +120,13 @@ export interface ITeamService {
 
 export interface ISpaceService {
   listItems(userId: string, teamId: string): Promise<SpaceItem[]>;
+  revision?(teamId: string): Promise<number>;
   listTags(userId: string, teamId: string): Promise<SpaceTagGroups>;
   findItemTeamId(itemId: string): Promise<string | null>;
-  createTag(tag: string, scope: SpaceTagScope): Promise<string>;
-  renameTag(oldTag: string, newTag: string, scope: SpaceTagScope): Promise<void>;
-  deleteTag(tag: string, scope: SpaceTagScope): Promise<void>;
+  createTag(tag: string, scope: SpaceTagScope, teamId?: string): Promise<string>;
+  renameTag(oldTag: string, newTag: string, scope: SpaceTagScope, teamId?: string): Promise<void>;
+  deleteTag(tag: string, scope: SpaceTagScope, teamId?: string): Promise<void>;
+  waitUntilReady?(itemId: string): Promise<SpaceItem>;
   createDocument(params: {
     userId: string;
     teamId: string;
@@ -150,7 +153,7 @@ export interface ISpaceService {
   renameItem(itemId: string, title: string): Promise<void>;
   /**
    * 分别更新 Project 可见范围（tags）或个人标签（personalTags）。
-   * 仅更新 tags 时由后端校验队长/管理员权限；仅更新 personalTags 时所有成员可修改自身标签。
+   * 更新 tags 时由后端校验文档的协作权限和新增项目范围；personalTags 只影响当前成员。
    */
   updateItemTags(
     itemId: string,

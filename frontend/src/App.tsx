@@ -47,13 +47,14 @@ function AuthBootstrapper({ children }: { children: React.ReactNode }) {
 }
 
 export function App() {
+  const currentUser = useAuthStore((state) => state.currentUser);
   return (
     <BrowserRouter>
       <AppsSDKUIProvider linkComponent={Link}>
         <AuthBootstrapper>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
-            <Route element={<AppShell />}>
+            <Route element={currentUser ? <AppShell /> : <Navigate to="/login" replace />}>
               <Route path="/" element={<Navigate to="/chat" replace />} />
               <Route path="/chat" element={<AiChatPage />} />
               <Route path="/space" element={<SpacePage />} />

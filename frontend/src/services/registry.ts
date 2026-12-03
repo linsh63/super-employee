@@ -17,8 +17,7 @@ export const services: {
   external: IExternalServices;
 } = {
   mode: coreMode,
-  core: import.meta.env.VITE_CHAT_MODE === 'harness-demo'
-    ? withHarnessChatDemo(coreMockService)
-    : coreMode === 'api' ? coreApiService : coreMockService,
+  core: coreMode === 'api' ? coreApiService
+    : import.meta.env.VITE_CHAT_MODE === 'harness-demo' ? withHarnessChatDemo(coreMockService) : coreMockService,
   external: externalMockService,
 };

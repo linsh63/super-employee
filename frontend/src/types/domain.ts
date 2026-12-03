@@ -339,6 +339,7 @@ export interface TeamProject {
 
 export interface TeamWorkspace {
   id: string;
+  sharedProjectId?: string;
   name: string;
   inviteCode: string;
   description?: string;
@@ -360,6 +361,9 @@ export interface SpaceTagGroups {
 
 export interface SpaceItem {
   id: string;
+  sourceIds?: string[];
+  editable?: boolean;
+  assignable?: boolean;
   /** 所属团队 ID */
   teamId: string;
   type: SpaceItemType;

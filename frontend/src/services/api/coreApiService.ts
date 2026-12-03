@@ -1,8 +1,7 @@
+import { chatApi } from '@/services/api/chatApi';
 import type { ICoreServices } from '@/services/contracts/core';
-import { apiRequest, clearStoredAuth, setStoredAuth } from '@/services/api/httpClient';
+import { ApiError, apiRequest, clearStoredAuth, getStoredToken, setStoredAuth } from '@/services/api/httpClient';
 import type {
-  AiMessage,
-  AuthSession,
   ProjectDataSource,
   SpaceItem,
   SpaceTagGroups,
@@ -13,6 +12,30 @@ import type {
   UserProfile,
 } from '@/types/domain';
 
+async function currentUser(): Promise<UserProfile> {
+  const [actor, projects] = await Promise.all([
+    apiRequest<{ id: string; email: string }>('/auth/me'),
+    apiRequest<Array<{ id: string; role: string }>>('/projects'),
+  ]);
+  const name = actor.email.split('@')[0];
+  const owned = projects.filter((project) => project.role === 'owner');
+  return {
+    id: actor.id, name, title: '', department: '', avatarText: name.slice(0, 1), avatarTone: 'pine',
+    roleType: owned.length ? 'project_owner' : projects.length ? 'project_member' : 'new_hire',
+    accessibleProjectIds: projects.map((project) => project.id),
+    ownedProjectIds: owned.map((project) => project.id),
+  };
+}
+
+async function waitForIndexedItem(path: string): Promise<SpaceItem> {
+  for (let attempt = 0; attempt < 90; attempt += 1) {
+    const item = await apiRequest<SpaceItem>(path);
+    if (item.ingestState === 'ready') return item;
+    await new Promise<void>((resolve) => window.setTimeout(resolve, 1000));
+  }
+  throw new Error('资料索引尚未完成');
+}
+
 /**
  * FastAPI 真实后端适配骨架（VITE_DATA_MODE=api 时启用）
  * 后续对接时仅需在此文件与 mappers.ts 中完成 DTO -> Domain 映射，UI 层零改动。
@@ -20,33 +43,47 @@ import type {
 export const coreApiService: ICoreServices = {
   auth: {
     async listDemoUsers() {
-      return apiRequest<UserProfile[]>('/auth/demo-users');
+      return [];
     },
-    async bootstrapSession(preferredRoleId?: string) {
-      const session = await apiRequest<AuthSession>(
-        preferredRoleId ? `/auth/bootstrap?role=${encodeURIComponent(preferredRoleId)}` : '/auth/bootstrap',
-      );
-      setStoredAuth(session.token, session.user.id);
-      return session;
+    async bootstrapSession() {
+      const token = getStoredToken();
+      if (!token) return null;
+      try {
+        const user = await currentUser();
+        setStoredAuth(token, user.id);
+        return { token, user };
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 401) throw error;
+        clearStoredAuth();
+        return null;
+      }
     },
-    async switchDemoUser(userId: string) {
-      const session = await apiRequest<AuthSession>('/auth/switch-demo', {
-        method: 'POST',
-        body: JSON.stringify({ user_id: userId }),
-      });
-      setStoredAuth(session.token, session.user.id);
-      return session;
+    async switchDemoUser() {
+      throw new Error('请使用团队账号登录');
     },
     async loginWithCredentials(username: string, password: string) {
-      const session = await apiRequest<AuthSession>('/auth/login', {
+      const { access_token: token } = await apiRequest<{ access_token: string }>('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ email: username.trim(), password }),
       });
-      setStoredAuth(session.token, session.user.id);
-      return session;
+      setStoredAuth(token, '');
+      try {
+        const user = await currentUser();
+        setStoredAuth(token, user.id);
+        return { token, user };
+      } catch (error) {
+        clearStoredAuth();
+        throw error;
+      }
     },
     async logout() {
-      clearStoredAuth();
+      try {
+        if (getStoredToken()) await apiRequest<void>('/auth/logout', { method: 'POST' });
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 401) throw error;
+      } finally {
+        clearStoredAuth();
+      }
     },
   },
   workspace: {
@@ -93,7 +130,7 @@ export const coreApiService: ICoreServices = {
         },
       );
     },
-    async createProject(teamId: string, { name, description, boundGroupIds, dataSources }) {
+    async createProject(teamId: string, { name, description, boundGroupIds, dataSources, newExternalGroups }) {
       return apiRequest<TeamProject>(`/teams/${encodeURIComponent(teamId)}/projects`, {
         method: 'POST',
         body: JSON.stringify({
@@ -101,6 +138,7 @@ export const coreApiService: ICoreServices = {
           description,
           bound_group_ids: boundGroupIds,
           data_sources: dataSources ?? [],
+          new_external_groups: newExternalGroups ?? [],
         }),
       });
     },
@@ -126,12 +164,12 @@ export const coreApiService: ICoreServices = {
         },
       );
     },
-    async updateProjectGroups(teamId: string, projectId: string, boundGroupIds: string[]) {
+    async updateProjectGroups(teamId, projectId, boundGroupIds, newExternalGroups) {
       await apiRequest(
         `/teams/${encodeURIComponent(teamId)}/projects/${encodeURIComponent(projectId)}/groups`,
         {
           method: 'PUT',
-          body: JSON.stringify({ bound_group_ids: boundGroupIds }),
+          body: JSON.stringify({ bound_group_ids: boundGroupIds, new_external_groups: newExternalGroups ?? [] }),
         },
       );
     },
@@ -139,12 +177,13 @@ export const coreApiService: ICoreServices = {
       teamId: string,
       projectId: string,
       dataSources: ProjectDataSource[],
+      newExternalGroups,
     ) {
       await apiRequest(
         `/teams/${encodeURIComponent(teamId)}/projects/${encodeURIComponent(projectId)}/data-sources`,
         {
           method: 'PUT',
-          body: JSON.stringify({ data_sources: dataSources }),
+          body: JSON.stringify({ data_sources: dataSources, new_external_groups: newExternalGroups ?? [] }),
         },
       );
     },
@@ -157,32 +196,7 @@ export const coreApiService: ICoreServices = {
       );
     },
   },
-  chat: {
-    async listSessions() {
-      return apiRequest('/chat/sessions');
-    },
-    async listOnboardingPrompts() {
-      return apiRequest('/chat/onboarding-prompts');
-    },
-    async askQuestion({ sessionId, content }) {
-      const task = await apiRequest<{ task_id: string }>('/chat/ask', {
-        method: 'POST',
-        body: JSON.stringify({ session_id: sessionId, content }),
-      });
-      return apiRequest<AiMessage>(`/chat/tasks/${encodeURIComponent(task.task_id)}`);
-    },
-    async renameSession(sessionId, title) {
-      await apiRequest(`/chat/sessions/${encodeURIComponent(sessionId)}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ title }),
-      });
-    },
-    async deleteSession(sessionId) {
-      await apiRequest(`/chat/sessions/${encodeURIComponent(sessionId)}`, {
-        method: 'DELETE',
-      });
-    },
-  },
+  chat: chatApi,
   messages: {
     async listGroups() {
       return apiRequest('/messages/groups');
@@ -210,30 +224,38 @@ export const coreApiService: ICoreServices = {
     async listItems(_userId: string, teamId: string) {
       return apiRequest<SpaceItem[]>(`/space/items?team_id=${encodeURIComponent(teamId)}`);
     },
+    async revision(teamId) {
+      const result = await apiRequest<{ revision: number }>(`/space/revision?team_id=${encodeURIComponent(teamId)}`);
+      return result.revision;
+    },
     async listTags(_userId: string, teamId: string) {
       return apiRequest<SpaceTagGroups>(`/space/tags?team_id=${encodeURIComponent(teamId)}`);
     },
     async findItemTeamId(itemId: string) {
-      const res = await apiRequest<{ team_id: string | null }>(
-        `/space/items/${encodeURIComponent(itemId)}/team`,
-      );
-      return res.team_id;
+      try {
+        const res = await apiRequest<{ team_id: string }>(`/space/items/${encodeURIComponent(itemId)}/team`);
+        return res.team_id;
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }
     },
-    async createTag(tag: string, scope: SpaceTagScope) {
-      const res = await apiRequest<{ tag: string }>('/space/tags', {
+    async createTag(tag: string, scope: SpaceTagScope, teamId = '') {
+      const res = await apiRequest<{ tag: string }>(`/space/tags?team_id=${encodeURIComponent(teamId)}`, {
         method: 'POST',
         body: JSON.stringify({ tag, scope }),
       });
       return res.tag;
     },
-    async renameTag(oldTag: string, newTag: string, scope: SpaceTagScope) {
-      await apiRequest(`/space/tags/${encodeURIComponent(oldTag)}`, {
+    async renameTag(oldTag: string, newTag: string, scope: SpaceTagScope, teamId = '') {
+      await apiRequest(`/space/tags/${encodeURIComponent(oldTag)}?team_id=${encodeURIComponent(teamId)}`, {
         method: 'PATCH',
         body: JSON.stringify({ tag: newTag, scope }),
       });
     },
-    async deleteTag(tag: string, scope: SpaceTagScope) {
-      await apiRequest(`/space/tags/${encodeURIComponent(tag)}?scope=${encodeURIComponent(scope)}`, {
+    async deleteTag(tag: string, scope: SpaceTagScope, teamId = '') {
+      const params = new URLSearchParams({ scope, team_id: teamId });
+      await apiRequest(`/space/tags/${encodeURIComponent(tag)}?${params}`, {
         method: 'DELETE',
       });
     },
@@ -263,10 +285,13 @@ export const coreApiService: ICoreServices = {
       });
       return {
         item: res.item,
-        readyPromise: apiRequest<SpaceItem>(
+        readyPromise: waitForIndexedItem(
           `/space/tasks/${encodeURIComponent(res.task_id)}`,
         ),
       };
+    },
+    async waitUntilReady(itemId) {
+      return waitForIndexedItem(`/space/items/${encodeURIComponent(itemId)}`);
     },
     async updateDocument({ itemId, title, content }) {
       return apiRequest<SpaceItem>(`/space/items/${encodeURIComponent(itemId)}`, {

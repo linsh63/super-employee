@@ -31,6 +31,7 @@ import { useAuthStore } from '@/stores/useAuthStore';
 import { useChatStore } from '@/stores/useChatStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
 import { useSpaceStore } from '@/stores/useSpaceStore';
+import { useTeamStore } from '@/stores/useTeamStore';
 import type { EvidenceCitation } from '@/types/domain';
 
 function SourceTypeIcon({
@@ -94,11 +95,12 @@ export function AiChatPage() {
   const sourcesToggleBtnRef = useRef<HTMLButtonElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
 
+  const activeTeamId = useTeamStore((state) => state.activeTeamId);
   useEffect(() => {
     if (currentUser) {
-      void loadSessions(currentUser.id);
+      void loadSessions(currentUser.id, activeTeamId ?? undefined);
     }
-  }, [currentUser, loadSessions]);
+  }, [currentUser, activeTeamId, loadSessions]);
 
   const filteredSessions = useMemo(() => {
     const keyword = searchQuery.trim().toLowerCase();

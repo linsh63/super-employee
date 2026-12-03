@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { services } from '@/services/registry';
+import { clearTeamSession } from '@/stores/useTeamStore';
+import { clearChatSession } from '@/stores/useChatStore';
 import type { UserProfile } from '@/types/domain';
 
 interface AuthState {
@@ -21,16 +23,16 @@ export const useAuthStore = create<AuthState>((set) => ({
   demoUsers: [],
 
   async bootstrap(preferredRoleId?: string) {
-    const [demoUsers, session] = await Promise.all([
-      services.core.auth.listDemoUsers(),
-      services.core.auth.bootstrapSession(preferredRoleId),
-    ]);
-    set({
-      initialized: true,
-      demoUsers,
-      token: session.token,
-      currentUser: session.user,
-    });
+    try {
+      const [demoUsers, session] = await Promise.all([
+        services.core.auth.listDemoUsers(),
+        services.core.auth.bootstrapSession(preferredRoleId),
+      ]);
+      set({ initialized: true, demoUsers, token: session?.token ?? null, currentUser: session?.user ?? null });
+    } catch (error) {
+      set({ initialized: true, demoUsers: [], token: null, currentUser: null });
+      console.error('Unable to restore the session', error);
+    }
   },
 
   async switchDemoUser(userId: string) {
@@ -43,6 +45,8 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   async loginWithCredentials(username: string, password: string) {
     const session = await services.core.auth.loginWithCredentials(username, password);
+    clearTeamSession();
+    clearChatSession();
     set({
       initialized: true,
       token: session.token,
@@ -57,7 +61,12 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   async logout() {
-    await services.core.auth.logout();
-    set({ token: null, currentUser: null });
+    try {
+      await services.core.auth.logout();
+    } finally {
+      clearTeamSession();
+      clearChatSession();
+      set({ token: null, currentUser: null });
+    }
   },
 }));

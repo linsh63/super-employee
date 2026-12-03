@@ -1,13 +1,15 @@
 import { create } from 'zustand';
 import { services } from '@/services/registry';
 import { useAsyncTaskStore } from '@/stores/useAsyncTaskStore';
+import { useTeamStore } from '@/stores/useTeamStore';
 import type { AiMessage, AiSession } from '@/types/domain';
 
 interface ChatState {
   loadedForUserId: string | null;
+  loadedForTeamId: string | null;
   sessions: AiSession[];
   activeSessionId: string | null;
-  loadSessions: (userId: string) => Promise<void>;
+  loadSessions: (userId: string, teamId?: string) => Promise<void>;
   selectSession: (sessionId: string | null) => void;
   startNewChat: () => void;
   renameSession: (sessionId: string, nextTitle: string) => Promise<void>;
@@ -15,18 +17,39 @@ interface ChatState {
   sendMessage: (userId: string, content: string) => Promise<void>;
 }
 
+let loadSequence = 0;
+
+export function clearChatSession() {
+  loadSequence += 1;
+  useChatStore.setState(useChatStore.getInitialState());
+}
+
 export const useChatStore = create<ChatState>((set, get) => ({
   loadedForUserId: null,
+  loadedForTeamId: null,
   sessions: [],
   activeSessionId: null,
 
-  async loadSessions(userId) {
-    if (get().loadedForUserId === userId) return;
-    const list = await services.core.chat.listSessions(userId);
-    set({
-      loadedForUserId: userId,
-      sessions: list,
-      activeSessionId: list[0]?.id ?? null,
+  async loadSessions(userId, teamId) {
+    const scope = services.mode === 'api' ? teamId ?? null : null;
+    if (get().loadedForUserId === userId && get().loadedForTeamId === scope) return;
+    const sequence = ++loadSequence;
+    set({ sessions: [], activeSessionId: null, loadedForUserId: userId, loadedForTeamId: scope });
+    let list: AiSession[];
+    try {
+      list = await services.core.chat.listSessions(userId, scope ?? undefined);
+    } catch (error) {
+      if (sequence === loadSequence) set({ loadedForUserId: null });
+      console.warn('Unable to load Chat sessions', error);
+      return;
+    }
+    if (sequence !== loadSequence) return;
+    set((state) => {
+      const liveIds = new Set(state.sessions.map((row) => row.id));
+      return {
+        sessions: [...state.sessions, ...list.filter((row) => !liveIds.has(row.id))],
+        activeSessionId: state.sessions.length ? state.activeSessionId : list[0]?.id ?? null,
+      };
     });
   },
 
@@ -41,13 +64,18 @@ export const useChatStore = create<ChatState>((set, get) => ({
   async renameSession(sessionId, nextTitle) {
     const title = nextTitle.trim();
     if (!title) return;
+    const { loadedForTeamId, loadedForUserId } = get();
+    await services.core.chat.renameSession(sessionId, title, loadedForTeamId ?? undefined);
+    if (get().loadedForTeamId !== loadedForTeamId || get().loadedForUserId !== loadedForUserId) return;
     set((state) => ({
       sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, title } : s)),
     }));
-    await services.core.chat.renameSession(sessionId, title);
   },
 
   async deleteSession(sessionId) {
+    const { loadedForTeamId, loadedForUserId } = get();
+    await services.core.chat.deleteSession(sessionId, loadedForTeamId ?? undefined);
+    if (get().loadedForTeamId !== loadedForTeamId || get().loadedForUserId !== loadedForUserId) return;
     set((state) => {
       const remaining = state.sessions.filter((s) => s.id !== sessionId);
       const nextActive =
@@ -57,12 +85,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
         activeSessionId: nextActive,
       };
     });
-    await services.core.chat.deleteSession(sessionId);
   },
 
   async sendMessage(userId, rawContent) {
     const content = rawContent.trim();
     if (!content) return;
+    const teamId = services.mode === 'api' ? useTeamStore.getState().activeTeamId : null;
+    if (services.mode === 'api' && (!teamId || get().loadedForTeamId !== teamId
+      || get().loadedForUserId !== userId)) return;
 
     const nowTime = new Date().toLocaleTimeString('zh-CN', {
       hour: '2-digit',
@@ -71,6 +101,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     });
 
     let targetSessionId = get().activeSessionId;
+    if (get().sessions.some((session) => session.id === targetSessionId
+      && session.messages.some((item) => item.isPending))) return;
     const userMsg: AiMessage = {
       id: `user_${Date.now().toString(36)}`,
       role: 'user',
@@ -89,7 +121,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     };
 
     if (!targetSessionId) {
-      targetSessionId = `session_${Date.now().toString(36)}`;
+      targetSessionId = `session_${Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16)).join('-')}`;
       const title = content.length > 18 ? `${content.slice(0, 18)}…` : content;
       const newSession: AiSession = {
         id: targetSessionId,
@@ -123,7 +155,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       silent: true,
     });
 
-    void services.core.chat.askQuestion({ userId, sessionId, content })
+    void services.core.chat.askQuestion({ userId, sessionId, content, teamId: teamId ?? undefined })
       .then((finalReply) => {
         useAsyncTaskStore.getState().markCompleted(taskId);
         set((state) => ({

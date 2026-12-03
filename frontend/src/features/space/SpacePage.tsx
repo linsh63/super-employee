@@ -36,7 +36,7 @@ import { WysiwygDocEditor } from '@/features/space/WysiwygDocEditor';
 import { services } from '@/services/registry';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
-import { GENERAL_PROJECT_FILTER, GENERAL_SCOPE_TAG, useSpaceStore } from '@/stores/useSpaceStore';
+import { GENERAL_PROJECT_FILTER, GENERAL_SCOPE_TAG, resolveSpaceItem, useSpaceStore } from '@/stores/useSpaceStore';
 import { getMemberRole, isTeamAdminRole, useTeamStore } from '@/stores/useTeamStore';
 import type { SpaceItem, SpaceItemType, SpaceTagScope } from '@/types/domain';
 
@@ -321,6 +321,7 @@ export function SpacePage() {
 
   useEffect(() => {
     if (
+      !services.core.space.revision &&
       currentUser &&
       activeTeam &&
       (loadedForUserId !== currentUser.id || loadedForTeamId !== activeTeam.id)
@@ -329,11 +330,46 @@ export function SpacePage() {
     }
   }, [currentUser, activeTeam, loadedForUserId, loadedForTeamId, loadSpace]);
 
+  const spaceUserId = currentUser?.id;
+  const spaceTeamId = activeTeam?.id;
+  useEffect(() => {
+    const getRevision = services.core.space.revision;
+    if (!getRevision || !spaceUserId || !spaceTeamId) return;
+    const userId = spaceUserId;
+    const teamId = spaceTeamId;
+    let stopped = false;
+    let busy = false;
+    let lastRevision: number | null = null;
+    const refresh = async () => {
+      if (stopped || busy || document.hidden) return;
+      busy = true;
+      try {
+        const revision = await getRevision(teamId);
+        if (!stopped && revision !== lastRevision) {
+          await loadSpace(userId, teamId);
+          lastRevision = revision;
+        }
+      } catch (error) {
+        if (!stopped) console.warn('Unable to refresh Space', error);
+      } finally {
+        busy = false;
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 4000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [spaceUserId, spaceTeamId, loadSpace]);
+
   // 兼容直接通过 URL /space?item=<id>&locate=<snippet> 打开（写入全局 Store，避免 StrictMode 丢失状态）
   useEffect(() => {
     const requestedItemId = searchParams.get('item');
     if (!requestedItemId || items.length === 0) return;
-    if (items.some((it) => it.id === requestedItemId)) {
+    if (resolveSpaceItem(items, requestedItemId)) {
       const requestedLocate = searchParams.get('locate')?.trim() ?? '';
       if (requestedLocate) {
         openItemWithLocate(requestedItemId, requestedLocate);
@@ -353,7 +389,7 @@ export function SpacePage() {
   );
 
   const activeLocateSnippet =
-    activeItem && locateTarget && locateTarget.itemId === activeItem.id
+    activeItem && locateTarget && resolveSpaceItem([activeItem], locateTarget.itemId)
       ? locateTarget.snippet
       : null;
 
@@ -459,6 +495,7 @@ export function SpacePage() {
 
   /** 可选 Project 列表：队长/管理员可选部门内全部项目，普通成员仅包含其参与的项目 */
   const selectableProjects = useMemo(() => {
+    if (services.mode === 'api') return projects;
     const role = getMemberRole(activeTeam, currentUser?.id);
     if (isTeamAdminRole(role) && activeTeam) {
       return activeTeam.projects.map((p) => p.name);
@@ -515,6 +552,7 @@ export function SpacePage() {
   const handleAutoSaveMarkdown = (itemId: string, markdown: string) => {
     if (!currentUser) return;
     const target = useSpaceStore.getState().items.find((it) => it.id === itemId);
+    if (!target || target.editable === false) return;
     const title =
       activeItem?.id === itemId ? docTitleDraft.trim() || target?.title || '未命名文档.md' : target?.title || '未命名文档.md';
     void updateDocument({
@@ -526,7 +564,7 @@ export function SpacePage() {
   };
 
   const handleCommitHeaderTitle = () => {
-    if (!activeItem || activeItem.type !== 'document') return;
+    if (!activeItem || activeItem.type !== 'document' || activeItem.editable === false) return;
     const trimmed = docTitleDraft.trim();
     if (!trimmed) {
       setDocTitleDraft(activeItem.title);
@@ -574,6 +612,7 @@ export function SpacePage() {
   };
 
   const openPickerModal = (item: SpaceItem, mode: 'project' | 'tag') => {
+    if (mode === 'project' && item.assignable === false) return;
     setPickerModal({ itemId: item.id, mode });
     setPickerDraft(mode === 'project' ? [...item.tags] : [...item.personalTags]);
     setPickerSearch('');
@@ -609,6 +648,7 @@ export function SpacePage() {
   };
 
   const openRenameModal = (item: { id: string; title: string }) => {
+    if (items.find((current) => current.id === item.id)?.editable === false) return;
     setRenamingTarget(item);
     setRenameDraft(item.title);
     window.setTimeout(() => {
@@ -992,6 +1032,7 @@ export function SpacePage() {
                 {activeItem.type === 'document' ? (
                   <input
                     value={docTitleDraft}
+                    readOnly={activeItem.editable === false}
                     onChange={(e) => setDocTitleDraft(e.target.value)}
                     onBlur={handleCommitHeaderTitle}
                     onKeyDown={(e) => {
@@ -1064,6 +1105,7 @@ export function SpacePage() {
                       </div>
                     </Menu.Item>
                     <Menu.Item
+                      disabled={activeItem.editable === false}
                       onSelect={() =>
                         openRenameModal({ id: activeItem.id, title: activeItem.title })
                       }
@@ -1074,6 +1116,7 @@ export function SpacePage() {
                       </div>
                     </Menu.Item>
                     <Menu.Item
+                      disabled={activeItem.editable === false}
                       onSelect={() =>
                         setDeletingItem({ id: activeItem.id, title: activeItem.title })
                       }
@@ -1235,7 +1278,8 @@ export function SpacePage() {
                   <WysiwygDocEditor
                     key={activeItem.id}
                     initialMarkdown={activeItem.content}
-                    autoFocus
+                    autoFocus={activeItem.editable !== false}
+                    readOnly={activeItem.editable === false}
                     locateText={activeLocateSnippet}
                     locateNonce={locateTarget?.nonce ?? 0}
                     onLocateComplete={clearLocateTarget}
@@ -1644,6 +1688,7 @@ export function SpacePage() {
                                   </div>
                                 </Menu.Item>
                                 <Menu.Item
+                                  disabled={item.editable === false}
                                   onSelect={() =>
                                     openRenameModal({ id: item.id, title: item.title })
                                   }
@@ -1654,6 +1699,7 @@ export function SpacePage() {
                                   </div>
                                 </Menu.Item>
                                 <Menu.Item
+                                  disabled={item.editable === false}
                                   onSelect={() =>
                                     setDeletingItem({ id: item.id, title: item.title })
                                   }
@@ -1785,6 +1831,7 @@ export function SpacePage() {
                               </div>
                             </Menu.Item>
                             <Menu.Item
+                              disabled={item.editable === false}
                               onSelect={() =>
                                 openRenameModal({ id: item.id, title: item.title })
                               }
@@ -1795,6 +1842,7 @@ export function SpacePage() {
                               </div>
                             </Menu.Item>
                             <Menu.Item
+                              disabled={item.editable === false}
                               onSelect={() =>
                                 setDeletingItem({ id: item.id, title: item.title })
                               }

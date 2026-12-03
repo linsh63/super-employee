@@ -163,6 +163,7 @@ const LocateHighlightExtension = Extension.create({
 
 interface WysiwygDocEditorProps {
   initialMarkdown: string;
+  readOnly?: boolean;
   autoFocus?: boolean;
   /** 从 Chat 引用跳转查看原文时传入，基于独立 Decoration 高亮命中段落与片段，不影响光标位置 */
   locateText?: string | null;
@@ -180,6 +181,7 @@ interface WysiwygDocEditorProps {
  */
 export function WysiwygDocEditor({
   initialMarkdown,
+  readOnly = false,
   autoFocus = false,
   locateText = null,
   locateNonce = 0,
@@ -223,6 +225,7 @@ export function WysiwygDocEditor({
       LocateHighlightExtension,
     ],
     content: initialHtml,
+    editable: !readOnly,
     autofocus: false,
     onUpdate({ editor: currentEditor }) {
       const html = currentEditor.getHTML();
@@ -239,6 +242,10 @@ export function WysiwygDocEditor({
       }, 450);
     },
   });
+
+  useEffect(() => {
+    editor?.setEditable(!readOnly, false);
+  }, [editor, readOnly]);
 
   // 职责 1（独立）：可编辑文档打开后，将文档编辑光标稳稳放在正文末尾
   useEffect(() => {
