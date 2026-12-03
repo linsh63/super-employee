@@ -31,6 +31,7 @@ interface SpaceState {
 
   loadSpace: (userId: string, teamId: string) => Promise<void>;
   selectAllView: () => void;
+  selectProjectFilter: (name: string) => void;
   toggleProjectFilter: (name: string) => void;
   toggleTagFilter: (name: string) => void;
   clearProjectFilter: () => void;
@@ -115,6 +116,16 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   selectAllView() {
     set({
       selectedProject: null,
+      selectedTag: null,
+      activeItemId: null,
+      editingOnOpen: false,
+      locateTarget: null,
+    });
+  },
+
+  selectProjectFilter(name) {
+    set({
+      selectedProject: name,
       selectedTag: null,
       activeItemId: null,
       editingOnOpen: false,

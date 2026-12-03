@@ -1,7 +1,14 @@
 import { create } from 'zustand';
+import type { NewExternalGroupInput } from '@/services/contracts/core';
 import { services } from '@/services/registry';
 import { useSpaceStore } from '@/stores/useSpaceStore';
-import type { TeamMember, TeamProject, TeamRole, TeamWorkspace } from '@/types/domain';
+import type {
+  ProjectDataSource,
+  TeamMember,
+  TeamProject,
+  TeamRole,
+  TeamWorkspace,
+} from '@/types/domain';
 
 export function getMemberRole(
   team: TeamWorkspace | null | undefined,
@@ -73,13 +80,31 @@ interface TeamState {
   removeMember: (teamId: string, targetUserId: string) => Promise<void>;
   createProject: (
     teamId: string,
-    params: { name: string; description?: string; boundGroupIds: string[] },
+    params: {
+      name: string;
+      description?: string;
+      boundGroupIds: string[];
+      dataSources?: ProjectDataSource[];
+      newExternalGroups?: NewExternalGroupInput[];
+    },
   ) => Promise<TeamProject>;
   renameProject: (teamId: string, projectId: string, name: string) => Promise<void>;
+  updateProject: (
+    teamId: string,
+    projectId: string,
+    params: { name: string; description?: string },
+  ) => Promise<void>;
   updateProjectGroups: (
     teamId: string,
     projectId: string,
     boundGroupIds: string[],
+    newExternalGroups?: NewExternalGroupInput[],
+  ) => Promise<void>;
+  updateProjectDataSources: (
+    teamId: string,
+    projectId: string,
+    dataSources: ProjectDataSource[],
+    newExternalGroups?: NewExternalGroupInput[],
   ) => Promise<void>;
   deleteProject: (teamId: string, projectId: string) => Promise<void>;
 }
@@ -178,9 +203,22 @@ export const useTeamStore = create<TeamState>((set, get) => ({
   async createProject(teamId, params) {
     const created = await services.core.team.createProject(teamId, params);
     set((state) => ({
-      teams: state.teams.map((team) =>
-        team.id === teamId ? { ...team, projects: [...team.projects, created] } : team,
-      ),
+      teams: state.teams.map((team) => {
+        if (team.id !== teamId) return team;
+        const existingGroupIds = new Set(team.externalGroups.map((g) => g.id));
+        const addedGroups = (params.newExternalGroups ?? [])
+          .filter((g) => !existingGroupIds.has(g.id))
+          .map((g) => ({
+            ...g,
+            memberCount: team.members.length,
+            memberUserIds: team.members.map((m) => m.userId),
+          }));
+        return {
+          ...team,
+          externalGroups: [...team.externalGroups, ...addedGroups],
+          projects: [...team.projects, created],
+        };
+      }),
     }));
     refreshSpaceIfActive(teamId);
     return created;
@@ -205,21 +243,105 @@ export const useTeamStore = create<TeamState>((set, get) => ({
     refreshSpaceIfActive(teamId);
   },
 
-  async updateProjectGroups(teamId, projectId, boundGroupIds) {
-    await services.core.team.updateProjectGroups(teamId, projectId, boundGroupIds);
+  async updateProject(teamId, projectId, { name, description }) {
+    const trimmed = name.trim();
+    const nextDesc = description?.trim() || undefined;
+    await services.core.team.updateProject(teamId, projectId, {
+      name: trimmed,
+      description: nextDesc,
+    });
     set((state) => ({
       teams: state.teams.map((team) =>
         team.id === teamId
           ? {
               ...team,
               projects: team.projects.map((p) =>
-                p.id === projectId ? { ...p, boundGroupIds: [...boundGroupIds] } : p,
+                p.id === projectId ? { ...p, name: trimmed, description: nextDesc } : p,
               ),
             }
           : team,
       ),
     }));
     refreshSpaceIfActive(teamId);
+  },
+
+  async updateProjectGroups(teamId, projectId, boundGroupIds, newExternalGroups = []) {
+    await services.core.team.updateProjectGroups(
+      teamId,
+      projectId,
+      boundGroupIds,
+      newExternalGroups,
+    );
+    const nextBound = boundGroupIds.slice(0, 1);
+    set((state) => ({
+      teams: state.teams.map((team) => {
+        if (team.id !== teamId) return team;
+        const existingGroupIds = new Set(team.externalGroups.map((g) => g.id));
+        const addedGroups = newExternalGroups
+          .filter((g) => !existingGroupIds.has(g.id))
+          .map((g) => ({
+            ...g,
+            memberCount: team.members.length,
+            memberUserIds: team.members.map((m) => m.userId),
+          }));
+        return {
+          ...team,
+          externalGroups: [...team.externalGroups, ...addedGroups],
+          projects: team.projects.map((p) =>
+            p.id === projectId
+              ? {
+                  ...p,
+                  boundGroupIds: nextBound,
+                  dataSources: (p.dataSources ?? []).filter(
+                    (ds) =>
+                      !(
+                        ds.kind === 'group_chat' &&
+                        ds.externalRefId &&
+                        nextBound.includes(ds.externalRefId)
+                      ),
+                  ),
+                }
+              : p,
+          ),
+        };
+      }),
+    }));
+    refreshSpaceIfActive(teamId);
+  },
+
+  async updateProjectDataSources(teamId, projectId, dataSources, newExternalGroups = []) {
+    await services.core.team.updateProjectDataSources(
+      teamId,
+      projectId,
+      dataSources,
+      newExternalGroups,
+    );
+    set((state) => ({
+      teams: state.teams.map((team) => {
+        if (team.id !== teamId) return team;
+        const existingGroupIds = new Set(team.externalGroups.map((g) => g.id));
+        const addedGroups = newExternalGroups
+          .filter((g) => !existingGroupIds.has(g.id))
+          .map((g) => ({
+            ...g,
+            memberCount: team.members.length,
+            memberUserIds: team.members.map((m) => m.userId),
+          }));
+        return {
+          ...team,
+          externalGroups: [...team.externalGroups, ...addedGroups],
+          projects: team.projects.map((p) => {
+            if (p.id !== projectId) return p;
+            const primarySet = new Set(p.boundGroupIds);
+            const cleaned = dataSources.filter(
+              (ds) =>
+                !(ds.kind === 'group_chat' && ds.externalRefId && primarySet.has(ds.externalRefId)),
+            );
+            return { ...p, dataSources: cleaned };
+          }),
+        };
+      }),
+    }));
   },
 
   async deleteProject(teamId, projectId) {

@@ -1,27 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Avatar } from '@openai/apps-sdk-ui/components/Avatar';
 import { Button } from '@openai/apps-sdk-ui/components/Button';
 import {
   Chat,
   Check,
-  ChevronUpDown,
+  ChevronLeft,
+  ChevronRight,
   CloseBold,
   Copy,
   DotsHorizontal,
   EditPencil,
+  FileDocument,
   Folder,
   Link as LinkIcon,
-  Lock,
-  Members as MembersIcon,
   Plus,
-  Search,
   ShieldPerson,
   Trash,
   User,
-  UserAdd,
+  Video,
 } from '@openai/apps-sdk-ui/components/Icon';
 import { Input } from '@openai/apps-sdk-ui/components/Input';
 import { Menu } from '@openai/apps-sdk-ui/components/Menu';
+import {
+  TeamSwitcherMenu,
+  type TeamSwitcherActions,
+} from '@/components/team/TeamSwitcherMenu';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
 import { useSpaceStore } from '@/stores/useSpaceStore';
@@ -32,39 +36,150 @@ import {
   isTeamAdminRole,
   useTeamStore,
 } from '@/stores/useTeamStore';
-import type { ExternalGroupBinding, TeamMember, TeamProject, TeamRole } from '@/types/domain';
+import type {
+  ExternalGroupPlatform,
+  ProjectDataSource,
+  ProjectDataSourceKind,
+  TeamMember,
+  TeamProject,
+  TeamRole,
+} from '@/types/domain';
 
-type TeamSection = 'members' | 'projects';
+type TeamSelection =
+  | { kind: 'member'; id: string }
+  | { kind: 'project'; id: string }
+  | { kind: 'create_project' }
+  | null;
+
+type RightPaneView =
+  | { kind: 'member'; id: string }
+  | { kind: 'member_common_projects'; userId: string }
+  | { kind: 'project'; id: string }
+  | { kind: 'project_data_sources'; projectId: string }
+  | { kind: 'project_members'; projectId: string };
+
+type GroupConnectorMode =
+  | 'create_primary'
+  | 'create_data_source'
+  | 'edit_primary'
+  | 'edit_data_source';
+
+interface DraftGroupRef {
+  id: string;
+  platform: ExternalGroupPlatform;
+  platformLabel: string;
+  groupName: string;
+  memberCount?: number;
+  isMultiProject: boolean;
+  isCustom?: boolean;
+}
+
+interface DraftDataSource extends ProjectDataSource {
+  customGroup?: {
+    id: string;
+    platform: ExternalGroupPlatform;
+    platformLabel: string;
+    groupName: string;
+    isMultiProject: boolean;
+  };
+}
+
+const DATA_SOURCE_KIND_META: Array<{
+  kind: ProjectDataSourceKind;
+  label: string;
+  subtitle: string;
+}> = [
+  { kind: 'group_chat', label: '群聊', subtitle: '同步群内讨论记录' },
+  { kind: 'document', label: '文档', subtitle: '待对接外部文档与知识库' },
+  { kind: 'meeting', label: '会议', subtitle: '待对接会议纪要与转写' },
+];
+
+const PLACEHOLDER_SOURCE_PROVIDERS: Record<
+  Exclude<ProjectDataSourceKind, 'group_chat'>,
+  Array<{ provider: string; label: string }>
+> = {
+  document: [
+    { provider: 'feishu_doc', label: '飞书文档' },
+    { provider: 'internal_doc', label: '内部文档' },
+  ],
+  meeting: [
+    { provider: 'feishu_minutes', label: '飞书妙记' },
+    { provider: 'tencent_meeting', label: '腾讯会议' },
+  ],
+};
+
+function DataSourceIcon({
+  kind,
+  className = 'size-[14px]',
+}: {
+  kind: ProjectDataSourceKind;
+  className?: string;
+}) {
+  if (kind === 'document') return <FileDocument className={className} />;
+  if (kind === 'meeting') return <Video className={className} />;
+  return <Chat className={className} />;
+}
+
+const GROUP_CONNECTOR_CHANNELS: Array<{
+  platform: ExternalGroupPlatform;
+  label: string;
+  platformLabel: string;
+  subtitle: string;
+  slotHint: string;
+}> = [
+  {
+    platform: 'feishu',
+    label: '飞书群聊',
+    platformLabel: '飞书',
+    subtitle: '跨软件接入 · 飞书授权选择群聊',
+    slotHint: '预留槽位：后续对接飞书跨软件授权与拉群流程，当前可选择或模拟新授权群聊。',
+  },
+  {
+    platform: 'wechat',
+    label: '企业微信群',
+    platformLabel: '企微',
+    subtitle: '跨软件接入 · 企微授权选择群聊',
+    slotHint: '预留槽位：后续对接企业微信跨软件授权与选群流程，当前可选择或模拟新授权群聊。',
+  },
+  {
+    platform: 'internal',
+    label: '内部 / 其他群聊',
+    platformLabel: '内部群',
+    subtitle: '非跨软件或自定义来源接入',
+    slotHint: '预留槽位：后续对接本软件或其他来源的群聊绑定流程，当前可直接输入群聊名称模拟。',
+  },
+];
 
 function roleLabel(role: TeamRole): string {
-  if (role === 'owner') return '队长';
+  if (role === 'owner') return '负责人';
   if (role === 'admin') return '管理员';
   return '成员';
 }
 
+function formatPlatformTag(platform: ExternalGroupPlatform, fallback: string): string {
+  if (platform === 'wechat') return '企微';
+  if (platform === 'feishu') return '飞书';
+  if (platform === 'internal') return '内部群';
+  if (platform === 'qq') return 'QQ';
+  return fallback;
+}
+
 export function TeamPage() {
+  const navigate = useNavigate();
   const currentUser = useAuthStore((s) => s.currentUser);
   const {
     teams,
     activeTeamId,
     loadedForUserId,
     loadTeams,
-    selectTeam,
-    createTeam,
-    joinTeam,
-    renameTeam,
     updateMemberRole,
     removeMember,
     createProject,
-    renameProject,
+    updateProject,
     updateProjectGroups,
+    updateProjectDataSources,
     deleteProject,
   } = useTeamStore();
-
-  const spaceItems = useSpaceStore((s) => s.items);
-  const spaceLoadedForTeamId = useSpaceStore((s) => s.loadedForTeamId);
-  const spaceLoadedForUserId = useSpaceStore((s) => s.loadedForUserId);
-  const loadSpace = useSpaceStore((s) => s.loadSpace);
 
   const {
     isNarrow,
@@ -76,47 +191,40 @@ export function TeamPage() {
     resetSidebarWidth,
   } = useLayoutStore();
 
-  const [section, setSection] = useState<TeamSection>('members');
-  const [memberSearch, setMemberSearch] = useState('');
-  const [copiedCode, setCopiedCode] = useState(false);
+  const [selection, setSelection] = useState<TeamSelection>(null);
+  const [drillStack, setDrillStack] = useState<RightPaneView[]>([]);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
-  const [openMemberMenuId, setOpenMemberMenuId] = useState<string | null>(null);
-  const [openProjectMenuId, setOpenProjectMenuId] = useState<string | null>(null);
 
   // 弹窗状态
-  const [createTeamOpen, setCreateTeamOpen] = useState(false);
-  const [newTeamName, setNewTeamName] = useState('');
-  const [newTeamDesc, setNewTeamDesc] = useState('');
-  const [createTeamError, setCreateTeamError] = useState('');
-
-  const [joinTeamOpen, setJoinTeamOpen] = useState(false);
-  const [joinCodeDraft, setJoinCodeDraft] = useState('');
-  const [joinError, setJoinError] = useState('');
-
-  const [renameTeamOpen, setRenameTeamOpen] = useState(false);
-  const [renameTeamDraft, setRenameTeamDraft] = useState('');
-
   const [removingMember, setRemovingMember] = useState<TeamMember | null>(null);
 
-  const [createProjectOpen, setCreateProjectOpen] = useState(false);
-  const [newProjectName, setNewProjectName] = useState('');
-  const [newProjectDesc, setNewProjectDesc] = useState('');
-  const [newProjectGroupIds, setNewProjectGroupIds] = useState<string[]>([]);
-  const [createProjectError, setCreateProjectError] = useState('');
-
-  const [bindingProject, setBindingProject] = useState<TeamProject | null>(null);
-  const [bindingGroupDraft, setBindingGroupDraft] = useState<string[]>([]);
-
-  const [renamingProject, setRenamingProject] = useState<TeamProject | null>(null);
-  const [renameProjectDraft, setRenameProjectDraft] = useState('');
-
+  const [editingProject, setEditingProject] = useState<TeamProject | null>(null);
+  const [editProjectName, setEditProjectName] = useState('');
+  const [editProjectDesc, setEditProjectDesc] = useState('');
+  const [editProjectError, setEditProjectError] = useState('');
   const [deletingProject, setDeletingProject] = useState<TeamProject | null>(null);
 
-  const createTeamInputRef = useRef<HTMLInputElement>(null);
-  const joinCodeInputRef = useRef<HTMLInputElement>(null);
-  const renameTeamInputRef = useRef<HTMLInputElement>(null);
+  // 右栏「新建项目」表单状态（1 对 1 主群聊必选 + 多源数据来源可选）
+  const [newProjectName, setNewProjectName] = useState('');
+  const [newProjectDesc, setNewProjectDesc] = useState('');
+  const [primaryGroupDraft, setPrimaryGroupDraft] = useState<DraftGroupRef | null>(null);
+  const [dataSourceDrafts, setDataSourceDrafts] = useState<DraftDataSource[]>([]);
+  const [createProjectError, setCreateProjectError] = useState('');
+
+  // 方式 1 接入槽位弹窗（主群聊绑定 + 群聊/文档/会议数据来源占位入口共用）
+  const [groupConnector, setGroupConnector] = useState<{
+    mode: GroupConnectorMode;
+    sourceKind: ProjectDataSourceKind | null;
+    platform: ExternalGroupPlatform | null;
+    provider: string;
+  } | null>(null);
+  const [customGroupNameDraft, setCustomGroupNameDraft] = useState('');
+
+  const teamActionsRef = useRef<TeamSwitcherActions | null>(null);
   const newProjectInputRef = useRef<HTMLInputElement>(null);
-  const renameProjectInputRef = useRef<HTMLInputElement>(null);
+  const editProjectInputRef = useRef<HTMLInputElement>(null);
+  const prevSelectionRef = useRef<TeamSelection>(null);
 
   useEffect(() => {
     if (currentUser && loadedForUserId !== currentUser.id) {
@@ -129,82 +237,33 @@ export function TeamPage() {
     [teams, activeTeamId],
   );
 
-  // 同步当前团队 Space 条目数（仅展示当前用户有权看到的统计）
-  useEffect(() => {
-    if (
-      currentUser &&
-      activeTeam &&
-      (spaceLoadedForUserId !== currentUser.id || spaceLoadedForTeamId !== activeTeam.id)
-    ) {
-      void loadSpace(currentUser.id, activeTeam.id);
-    }
-  }, [currentUser, activeTeam, spaceLoadedForUserId, spaceLoadedForTeamId, loadSpace]);
-
   const currentRole = useMemo(
     () => getMemberRole(activeTeam, currentUser?.id),
     [activeTeam, currentUser?.id],
   );
   const isAdmin = isTeamAdminRole(currentRole);
 
-  // Esc 关闭弹窗
-  useEffect(() => {
-    const anyModalOpen =
-      createTeamOpen ||
-      joinTeamOpen ||
-      renameTeamOpen ||
-      Boolean(removingMember) ||
-      createProjectOpen ||
-      Boolean(bindingProject) ||
-      Boolean(renamingProject) ||
-      Boolean(deletingProject);
-    if (!anyModalOpen) return;
+  const myVisibleProjectSet = useMemo(() => {
+    if (!activeTeam || !currentUser) return new Set<string>();
+    return new Set(getMemberVisibleProjectNames(activeTeam, currentUser.id));
+  }, [activeTeam, currentUser]);
 
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setCreateTeamOpen(false);
-        setJoinTeamOpen(false);
-        setRenameTeamOpen(false);
-        setRemovingMember(null);
-        setCreateProjectOpen(false);
-        setBindingProject(null);
-        setRenamingProject(null);
-        setDeletingProject(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [
-    createTeamOpen,
-    joinTeamOpen,
-    renameTeamOpen,
-    removingMember,
-    createProjectOpen,
-    bindingProject,
-    renamingProject,
-    deletingProject,
-  ]);
+  /** 成员列表：将当前登录的「我」置顶排在第一位 */
+  const orderedMembers = useMemo(() => {
+    if (!activeTeam) return [];
+    if (!currentUser) return activeTeam.members;
+    const self = activeTeam.members.find((m) => m.userId === currentUser.id);
+    if (!self) return activeTeam.members;
+    return [self, ...activeTeam.members.filter((m) => m.userId !== currentUser.id)];
+  }, [activeTeam, currentUser]);
 
-  const dedicatedGroups = useMemo(
-    () => (activeTeam ? activeTeam.externalGroups.filter((g) => !g.isMultiProject) : []),
-    [activeTeam],
-  );
+  /** 负责人 / 管理员可见部门全部项目；普通成员仅可见自己参与的项目 */
+  const displayedProjects = useMemo(() => {
+    if (!activeTeam) return [];
+    if (isAdmin) return activeTeam.projects;
+    return activeTeam.projects.filter((p) => myVisibleProjectSet.has(p.name));
+  }, [activeTeam, isAdmin, myVisibleProjectSet]);
 
-  const multiProjectGroups = useMemo(
-    () => (activeTeam ? activeTeam.externalGroups.filter((g) => g.isMultiProject) : []),
-    [activeTeam],
-  );
-
-  const groupMap = useMemo(() => {
-    const map = new Map<string, ExternalGroupBinding>();
-    if (activeTeam) {
-      for (const g of activeTeam.externalGroups) {
-        map.set(g.id, g);
-      }
-    }
-    return map;
-  }, [activeTeam]);
-
-  /** 记录每个专属群当前绑定的项目（确保单项目群不重复绑定到多个项目） */
   const groupBoundProjectMap = useMemo(() => {
     const map = new Map<string, TeamProject>();
     if (activeTeam) {
@@ -217,40 +276,109 @@ export function TeamPage() {
     return map;
   }, [activeTeam]);
 
-  /** 当前用户在当前团队中已通过专属外部群获权的项目名集合 */
-  const myVisibleProjectSet = useMemo(() => {
-    if (!activeTeam || !currentUser) return new Set<string>();
-    return new Set(getMemberVisibleProjectNames(activeTeam, currentUser.id));
-  }, [activeTeam, currentUser]);
-
-  /** 队长 / 管理员可见部门内全部项目；普通成员仅可见自己已通过专属群加入的项目 */
-  const displayedProjects = useMemo(() => {
-    if (!activeTeam) return [];
-    if (isAdmin) return activeTeam.projects;
-    return activeTeam.projects.filter((p) => myVisibleProjectSet.has(p.name));
-  }, [activeTeam, isAdmin, myVisibleProjectSet]);
-
-  const projectItemCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const item of spaceItems) {
-      for (const pName of item.tags) {
-        counts[pName] = (counts[pName] ?? 0) + 1;
-      }
+  // 切换团队或成员变更时，保证选中项有效（默认选中当前用户或首位成员）
+  useEffect(() => {
+    if (!activeTeam) {
+      setSelection(null);
+      return;
     }
-    return counts;
-  }, [spaceItems]);
+    const stillValid =
+      (selection?.kind === 'create_project' && isAdmin) ||
+      (selection?.kind === 'member' &&
+        activeTeam.members.some((m) => m.userId === selection.id)) ||
+      (selection?.kind === 'project' && displayedProjects.some((p) => p.id === selection.id));
 
-  const filteredMembers = useMemo(() => {
-    if (!activeTeam) return [];
-    const kw = memberSearch.trim().toLowerCase();
-    if (!kw) return activeTeam.members;
-    return activeTeam.members.filter(
-      (m) =>
-        m.name.toLowerCase().includes(kw) ||
-        m.title.toLowerCase().includes(kw) ||
-        roleLabel(m.role).includes(kw),
-    );
-  }, [activeTeam, memberSearch]);
+    if (!stillValid) {
+      const selfMember = activeTeam.members.find((m) => m.userId === currentUser?.id);
+      const fallback = selfMember ?? activeTeam.members[0];
+      setSelection(fallback ? { kind: 'member', id: fallback.userId } : null);
+    }
+  }, [activeTeam, displayedProjects, currentUser?.id, selection, isAdmin]);
+
+  // 切换中间栏选中项或团队时清空右栏下钻栈
+  useEffect(() => {
+    setDrillStack([]);
+  }, [selection?.kind, selection?.kind === 'create_project' ? '' : selection?.id, activeTeam?.id]);
+
+  // 成员被移出或项目被删除时，自动剔除右栏下钻栈中的失效页面
+  useEffect(() => {
+    if (!activeTeam || drillStack.length === 0) return;
+    const memberIds = new Set(activeTeam.members.map((m) => m.userId));
+    const projectIds = new Set(activeTeam.projects.map((p) => p.id));
+    const filtered = drillStack.filter((view) => {
+      if (view.kind === 'member') return memberIds.has(view.id);
+      if (view.kind === 'member_common_projects') return memberIds.has(view.userId);
+      if (view.kind === 'project') return projectIds.has(view.id);
+      return projectIds.has(view.projectId);
+    });
+    if (filtered.length !== drillStack.length) {
+      setDrillStack(filtered);
+    }
+  }, [activeTeam, drillStack]);
+
+  const pushRightView = (view: RightPaneView) => {
+    setDrillStack((prev) => [...prev, view]);
+  };
+
+  const popRightView = () => {
+    setDrillStack((prev) => prev.slice(0, -1));
+  };
+
+  // Esc 关闭弹窗
+  useEffect(() => {
+    const anyModalOpen =
+      Boolean(removingMember) ||
+      Boolean(editingProject) ||
+      Boolean(deletingProject) ||
+      Boolean(groupConnector);
+    if (!anyModalOpen) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setRemovingMember(null);
+        setEditingProject(null);
+        setDeletingProject(null);
+        setGroupConnector(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [removingMember, editingProject, deletingProject, groupConnector]);
+
+  const activeRightView: RightPaneView | null = useMemo(() => {
+    if (selection?.kind === 'create_project') return null;
+    if (drillStack.length > 0) return drillStack[drillStack.length - 1];
+    if (selection?.kind === 'member') return { kind: 'member', id: selection.id };
+    if (selection?.kind === 'project') return { kind: 'project', id: selection.id };
+    return null;
+  }, [selection, drillStack]);
+
+  const canGoBack = drillStack.length > 0;
+
+  const selectedMember = useMemo(() => {
+    if (!activeTeam || !activeRightView) return null;
+    if (activeRightView.kind === 'member') {
+      return activeTeam.members.find((m) => m.userId === activeRightView.id) ?? null;
+    }
+    if (activeRightView.kind === 'member_common_projects') {
+      return activeTeam.members.find((m) => m.userId === activeRightView.userId) ?? null;
+    }
+    return null;
+  }, [activeTeam, activeRightView]);
+
+  const selectedProject = useMemo(() => {
+    if (!activeTeam || !activeRightView) return null;
+    if (activeRightView.kind === 'project') {
+      return activeTeam.projects.find((p) => p.id === activeRightView.id) ?? null;
+    }
+    if (
+      activeRightView.kind === 'project_data_sources' ||
+      activeRightView.kind === 'project_members'
+    ) {
+      return activeTeam.projects.find((p) => p.id === activeRightView.projectId) ?? null;
+    }
+    return null;
+  }, [activeTeam, activeRightView]);
 
   const sidebarDocked = !isNarrow && desktopSidebarOpen;
   const showOverlayDrawer = isNarrow && mobileDrawerOpen;
@@ -279,97 +407,230 @@ export function TeamPage() {
     window.addEventListener('mouseup', onMouseUp);
   };
 
-  const handleCopyInviteCode = () => {
-    if (!activeTeam) return;
-    void navigator.clipboard?.writeText(activeTeam.inviteCode).catch(() => {});
-    setCopiedCode(true);
-    window.setTimeout(() => setCopiedCode(false), 1800);
-  };
-
-  const openCreateTeamModal = () => {
-    setNewTeamName('');
-    setNewTeamDesc('');
-    setCreateTeamError('');
-    setCreateTeamOpen(true);
-    window.setTimeout(() => createTeamInputRef.current?.focus(), 30);
-  };
-
-  const handleSubmitCreateTeam = async () => {
-    if (!currentUser) return;
-    if (!newTeamName.trim()) {
-      setCreateTeamError('请输入团队名称');
-      return;
-    }
-    try {
-      await createTeam({
-        userId: currentUser.id,
-        name: newTeamName.trim(),
-        description: newTeamDesc.trim() || undefined,
-      });
-      setCreateTeamOpen(false);
-      setSection('members');
-    } catch (err) {
-      setCreateTeamError(err instanceof Error ? err.message : '创建团队失败');
-    }
-  };
-
-  const openJoinTeamModal = () => {
-    setJoinCodeDraft('');
-    setJoinError('');
-    setJoinTeamOpen(true);
-    window.setTimeout(() => joinCodeInputRef.current?.focus(), 30);
-  };
-
-  const handleSubmitJoinTeam = async () => {
-    if (!currentUser) return;
-    if (!joinCodeDraft.trim()) {
-      setJoinError('请输入团队邀请码');
-      return;
-    }
-    try {
-      await joinTeam({
-        userId: currentUser.id,
-        inviteCode: joinCodeDraft.trim(),
-      });
-      setJoinTeamOpen(false);
-      setSection('members');
-    } catch (err) {
-      setJoinError(err instanceof Error ? err.message : '加入团队失败');
-    }
-  };
-
-  const openRenameTeamModal = () => {
-    if (!activeTeam) return;
-    setRenameTeamDraft(activeTeam.name);
-    setRenameTeamOpen(true);
+  const handleCopyText = (key: string, value?: string) => {
+    if (!value) return;
+    void navigator.clipboard?.writeText(value).catch(() => {});
+    setCopiedField(key);
     window.setTimeout(() => {
-      renameTeamInputRef.current?.focus();
-      renameTeamInputRef.current?.select();
-    }, 30);
+      setCopiedField((prev) => (prev === key ? null : prev));
+    }, 1500);
   };
 
-  const handleSubmitRenameTeam = async () => {
-    if (!activeTeam) return;
-    const trimmed = renameTeamDraft.trim();
-    if (trimmed && trimmed !== activeTeam.name) {
-      await renameTeam(activeTeam.id, trimmed);
+  const openCreateProjectView = () => {
+    if (selection && selection.kind !== 'create_project') {
+      prevSelectionRef.current = selection;
     }
-    setRenameTeamOpen(false);
-  };
-
-  const openCreateProjectModal = () => {
     setNewProjectName('');
     setNewProjectDesc('');
-    setNewProjectGroupIds([]);
+    setPrimaryGroupDraft(null);
+    setDataSourceDrafts([]);
     setCreateProjectError('');
-    setCreateProjectOpen(true);
+    setSelection({ kind: 'create_project' });
+    closeMobileDrawer();
     window.setTimeout(() => newProjectInputRef.current?.focus(), 30);
   };
 
-  const toggleGroupInCreateProject = (groupId: string) => {
-    setNewProjectGroupIds((prev) =>
-      prev.includes(groupId) ? prev.filter((id) => id !== groupId) : [...prev, groupId],
+  const exitCreateProjectView = () => {
+    if (prevSelectionRef.current && prevSelectionRef.current.kind !== 'create_project') {
+      setSelection(prevSelectionRef.current);
+      return;
+    }
+    const selfMember = activeTeam?.members.find((m) => m.userId === currentUser?.id);
+    const fallback = selfMember ?? activeTeam?.members[0];
+    setSelection(fallback ? { kind: 'member', id: fallback.userId } : null);
+  };
+
+  const openGroupConnector = (mode: GroupConnectorMode) => {
+    const isPrimary = mode === 'create_primary' || mode === 'edit_primary';
+    setCustomGroupNameDraft('');
+    setGroupConnector({
+      mode,
+      sourceKind: isPrimary ? 'group_chat' : null,
+      platform: null,
+      provider: '',
+    });
+  };
+
+  const handleAddDataSource = async (source: DraftDataSource) => {
+    if (!groupConnector) return;
+    if (groupConnector.mode === 'create_data_source') {
+      setDataSourceDrafts((prev) => {
+        if (
+          source.externalRefId &&
+          prev.some((item) => item.externalRefId === source.externalRefId)
+        ) {
+          return prev;
+        }
+        return [...prev, source];
+      });
+      setCreateProjectError('');
+    } else if (groupConnector.mode === 'edit_data_source' && activeTeam && selectedProject) {
+      const existing = selectedProject.dataSources ?? [];
+      if (
+        source.externalRefId &&
+        existing.some((item) => item.externalRefId === source.externalRefId)
+      ) {
+        setGroupConnector(null);
+        setCustomGroupNameDraft('');
+        return;
+      }
+      const { customGroup, ...cleanSource } = source;
+      await updateProjectDataSources(
+        activeTeam.id,
+        selectedProject.id,
+        [...existing, cleanSource],
+        customGroup ? [customGroup] : undefined,
+      );
+    }
+    setGroupConnector(null);
+    setCustomGroupNameDraft('');
+  };
+
+  const handleSelectConnectedGroup = async (group: DraftGroupRef) => {
+    if (!groupConnector) return;
+    const mode = groupConnector.mode;
+
+    if (mode === 'create_primary') {
+      setPrimaryGroupDraft(group);
+      // 若该群之前在数据来源里，自动去重避免重复
+      setDataSourceDrafts((prev) =>
+        prev.filter((item) => !(item.kind === 'group_chat' && item.externalRefId === group.id)),
+      );
+      setCreateProjectError('');
+      setGroupConnector(null);
+      setCustomGroupNameDraft('');
+      return;
+    }
+
+    if (mode === 'edit_primary' && activeTeam && selectedProject) {
+      const customPayload = group.isCustom
+        ? [
+            {
+              id: group.id,
+              platform: group.platform,
+              platformLabel: group.platformLabel,
+              groupName: group.groupName,
+              isMultiProject: group.isMultiProject,
+            },
+          ]
+        : undefined;
+      await updateProjectGroups(activeTeam.id, selectedProject.id, [group.id], customPayload);
+      setGroupConnector(null);
+      setCustomGroupNameDraft('');
+      return;
+    }
+
+    // 作为数据来源接入（群聊类型）
+    const source: DraftDataSource = {
+      id: `ds_grp_${group.id}`,
+      kind: 'group_chat',
+      provider: group.platform,
+      providerLabel: formatPlatformTag(group.platform, group.platformLabel),
+      name: group.groupName,
+      externalRefId: group.id,
+      customGroup: group.isCustom
+        ? {
+            id: group.id,
+            platform: group.platform,
+            platformLabel: group.platformLabel,
+            groupName: group.groupName,
+            isMultiProject: group.isMultiProject,
+          }
+        : undefined,
+    };
+    await handleAddDataSource(source);
+  };
+
+  const handleConfirmCustomGroup = () => {
+    if (!groupConnector || !groupConnector.platform) return;
+    const trimmed = customGroupNameDraft.trim();
+    if (!trimmed) return;
+    const channelMeta = GROUP_CONNECTOR_CHANNELS.find(
+      (c) => c.platform === groupConnector.platform,
     );
+    const isDataSourceMode =
+      groupConnector.mode === 'create_data_source' || groupConnector.mode === 'edit_data_source';
+    const group: DraftGroupRef = {
+      id: `ext_custom_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      platform: groupConnector.platform,
+      platformLabel: channelMeta?.platformLabel ?? '其他',
+      groupName: trimmed,
+      isMultiProject: isDataSourceMode,
+      isCustom: true,
+    };
+    void handleSelectConnectedGroup(group);
+  };
+
+  const handleConfirmPlaceholderSource = () => {
+    if (
+      !groupConnector ||
+      !groupConnector.sourceKind ||
+      groupConnector.sourceKind === 'group_chat'
+    ) {
+      return;
+    }
+    const trimmed = customGroupNameDraft.trim();
+    if (!trimmed) return;
+    const providers = PLACEHOLDER_SOURCE_PROVIDERS[groupConnector.sourceKind];
+    const picked =
+      providers.find((p) => p.provider === groupConnector.provider) ?? providers[0];
+    const source: DraftDataSource = {
+      id: `ds_${groupConnector.sourceKind}_${Date.now().toString(36)}_${Math.random()
+        .toString(36)
+        .slice(2, 5)}`,
+      kind: groupConnector.sourceKind,
+      provider: picked.provider,
+      providerLabel: picked.label,
+      name: trimmed,
+    };
+    void handleAddDataSource(source);
+  };
+
+  const openEditProjectModal = (proj: TeamProject) => {
+    setEditingProject(proj);
+    setEditProjectName(proj.name);
+    setEditProjectDesc(proj.description ?? '');
+    setEditProjectError('');
+    window.setTimeout(() => {
+      const input = editProjectInputRef.current;
+      if (!input) return;
+      input.focus();
+      const len = input.value.length;
+      input.setSelectionRange(len, len);
+    }, 30);
+  };
+
+  const handleSubmitEditProject = async () => {
+    if (!activeTeam || !editingProject) return;
+    if (!editProjectName.trim()) {
+      setEditProjectError('请输入项目名称');
+      return;
+    }
+    try {
+      await updateProject(activeTeam.id, editingProject.id, {
+        name: editProjectName.trim(),
+        description: editProjectDesc.trim() || undefined,
+      });
+      setEditingProject(null);
+    } catch (err) {
+      setEditProjectError(err instanceof Error ? err.message : '保存失败');
+    }
+  };
+
+  const handleRemoveProjectDataSource = async (sourceId: string) => {
+    if (!activeTeam || !selectedProject) return;
+    const nextSources = (selectedProject.dataSources ?? []).filter((s) => s.id !== sourceId);
+    await updateProjectDataSources(activeTeam.id, selectedProject.id, nextSources);
+  };
+
+  const handleOpenProjectSpace = async () => {
+    if (!selectedProject || !activeTeam || !currentUser) return;
+    const space = useSpaceStore.getState();
+    if (space.loadedForUserId !== currentUser.id || space.loadedForTeamId !== activeTeam.id) {
+      await space.loadSpace(currentUser.id, activeTeam.id);
+    }
+    useSpaceStore.getState().selectProjectFilter(selectedProject.name);
+    navigate('/space');
   };
 
   const handleSubmitCreateProject = async () => {
@@ -378,53 +639,40 @@ export function TeamPage() {
       setCreateProjectError('请输入项目名称');
       return;
     }
+    if (!primaryGroupDraft) {
+      setCreateProjectError('请先关联一个 1 对 1 的项目群聊');
+      return;
+    }
+    const customGroups = [
+      ...(primaryGroupDraft.isCustom
+        ? [
+            {
+              id: primaryGroupDraft.id,
+              platform: primaryGroupDraft.platform,
+              platformLabel: primaryGroupDraft.platformLabel,
+              groupName: primaryGroupDraft.groupName,
+              isMultiProject: primaryGroupDraft.isMultiProject,
+            },
+          ]
+        : []),
+      ...dataSourceDrafts
+        .map((s) => s.customGroup)
+        .filter((g): g is NonNullable<DraftDataSource['customGroup']> => Boolean(g)),
+    ];
+    const cleanDataSources: ProjectDataSource[] = dataSourceDrafts.map(
+      ({ customGroup: _custom, ...rest }) => rest,
+    );
     try {
-      await createProject(activeTeam.id, {
+      const created = await createProject(activeTeam.id, {
         name: newProjectName.trim(),
         description: newProjectDesc.trim() || undefined,
-        boundGroupIds: newProjectGroupIds,
+        boundGroupIds: [primaryGroupDraft.id],
+        dataSources: cleanDataSources,
+        newExternalGroups: customGroups,
       });
-      setCreateProjectOpen(false);
+      setSelection({ kind: 'project', id: created.id });
     } catch (err) {
       setCreateProjectError(err instanceof Error ? err.message : '创建项目失败');
-    }
-  };
-
-  const openBindGroupsModal = (proj: TeamProject) => {
-    setBindingProject(proj);
-    setBindingGroupDraft([...proj.boundGroupIds]);
-  };
-
-  const toggleGroupInBindingDraft = (groupId: string) => {
-    setBindingGroupDraft((prev) =>
-      prev.includes(groupId) ? prev.filter((id) => id !== groupId) : [...prev, groupId],
-    );
-  };
-
-  const handleSubmitBindGroups = async () => {
-    if (!activeTeam || !bindingProject) return;
-    const targetProjectId = bindingProject.id;
-    const nextGroupIds = [...bindingGroupDraft];
-    setBindingProject(null);
-    await updateProjectGroups(activeTeam.id, targetProjectId, nextGroupIds);
-  };
-
-  const openRenameProjectModal = (proj: TeamProject) => {
-    setRenamingProject(proj);
-    setRenameProjectDraft(proj.name);
-    window.setTimeout(() => {
-      renameProjectInputRef.current?.focus();
-      renameProjectInputRef.current?.select();
-    }, 30);
-  };
-
-  const handleSubmitRenameProject = async () => {
-    if (!activeTeam || !renamingProject) return;
-    const trimmed = renameProjectDraft.trim();
-    const targetId = renamingProject.id;
-    setRenamingProject(null);
-    if (trimmed && trimmed !== renamingProject.name) {
-      await renameProject(activeTeam.id, targetId, trimmed);
     }
   };
 
@@ -437,7 +685,7 @@ export function TeamPage() {
       }}
       className="relative flex h-full shrink-0 flex-col border-r select-none"
     >
-      {/* 抬头行：Team + 右侧团队切换图标（与 Chat / Space 同构） */}
+      {/* 抬头行：Team + 右侧团队切换与管理菜单 */}
       <div className="flex h-12 shrink-0 items-center justify-between px-4">
         <span
           style={{ color: 'var(--se-sidebar-title)' }}
@@ -446,111 +694,160 @@ export function TeamPage() {
           Team
         </span>
 
-        {activeTeam && (
-          <Menu>
-            <Menu.Trigger>
-              <Button
-                variant="ghost"
-                color="secondary"
-                size="sm"
-                uniform
-                pill={false}
-                aria-label="切换团队"
-                title={`切换团队（当前：${activeTeam.name}）`}
-                className="-mr-1 rounded-lg text-secondary hover:text-primary"
-              >
-                <ChevronUpDown className="size-[16px]" />
-              </Button>
-            </Menu.Trigger>
-            <Menu.Content
-              side="bottom"
-              align="end"
-              sideOffset={6}
-              width={176}
-              minWidth={176}
-            >
-              {teams.map((t) => {
-                const isSelected = t.id === activeTeam.id;
-                return (
-                  <Menu.Item
-                    key={t.id}
-                    onSelect={() => {
-                      selectTeam(t.id);
-                      closeMobileDrawer();
-                    }}
-                  >
-                    <div className="flex w-full items-center justify-between gap-2">
-                      <span className="truncate text-[13px]">{t.name}</span>
-                      {isSelected && <Check className="size-3.5 shrink-0 text-primary" />}
-                    </div>
-                  </Menu.Item>
-                );
-              })}
-
-              <Menu.Separator />
-
-              <Menu.Item onSelect={openCreateTeamModal}>
-                <div className="flex items-center gap-2 text-[13px]">
-                  <Plus className="size-4 text-secondary" />
-                  <span>创建团队</span>
-                </div>
-              </Menu.Item>
-              <Menu.Item onSelect={openJoinTeamModal}>
-                <div className="flex items-center gap-2 text-[13px]">
-                  <UserAdd className="size-4 text-secondary" />
-                  <span>加入团队</span>
-                </div>
-              </Menu.Item>
-            </Menu.Content>
-          </Menu>
-        )}
+        <TeamSwitcherMenu onSelectTeam={closeMobileDrawer} actionsRef={teamActionsRef} />
       </div>
 
-      {/* 子视图导航：Members 与 Projects */}
-      <nav className="space-y-0.5 px-2 pt-0.5" aria-label="团队管理导航">
-        <button
-          type="button"
-          onClick={() => {
-            setSection('members');
-            closeMobileDrawer();
-          }}
-          style={{
-            backgroundColor: section === 'members' ? 'var(--se-row-active)' : undefined,
-            color: section === 'members' ? 'var(--se-sidebar-title)' : 'var(--se-sidebar-item)',
-          }}
-          className="flex h-9 w-full items-center justify-between rounded-[10px] pl-2.5 pr-1.5 text-[14px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+      {/* 中间栏上下两栏：分别独立滚动（上 Member，下 Project） */}
+      <div className="flex min-h-0 flex-1 flex-col">
+        {/* 上栏：Member */}
+        <div
+          style={{ borderColor: 'var(--se-divider)' }}
+          className="flex min-h-0 flex-1 flex-col border-b"
         >
-          <span className="flex items-center gap-2.5">
-            <MembersIcon className="size-[16px] shrink-0 text-secondary" />
-            <span>Members</span>
-          </span>
-          <span className="flex size-7 shrink-0 items-center justify-center text-[12px] text-tertiary">
-            {activeTeam?.members.length ?? 0}
-          </span>
-        </button>
+          <div className="flex shrink-0 items-center justify-between px-4 pt-2 pb-1.5">
+            <span className="text-[13px] font-medium text-tertiary">Member</span>
+          </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setSection('projects');
-            closeMobileDrawer();
-          }}
-          style={{
-            backgroundColor: section === 'projects' ? 'var(--se-row-active)' : undefined,
-            color: section === 'projects' ? 'var(--se-sidebar-title)' : 'var(--se-sidebar-item)',
-          }}
-          className="flex h-9 w-full items-center justify-between rounded-[10px] pl-2.5 pr-1.5 text-[14px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
-        >
-          <span className="flex items-center gap-2.5">
-            <Folder className="size-[16px] shrink-0 text-secondary" />
-            <span>Projects</span>
-          </span>
-          <span className="flex size-7 shrink-0 items-center justify-center text-[12px] text-tertiary">
-            {displayedProjects.length}
-          </span>
-        </button>
-      </nav>
+          <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-2 pb-2.5">
+            {orderedMembers.length > 0 ? (
+              orderedMembers.map((member) => {
+                const isSelected =
+                  selection?.kind === 'member' && selection.id === member.userId;
+                const isSelf = member.userId === currentUser?.id;
+                return (
+                  <button
+                    key={member.userId}
+                    type="button"
+                    onClick={() => {
+                      setSelection({ kind: 'member', id: member.userId });
+                      setDrillStack([]);
+                      closeMobileDrawer();
+                    }}
+                    style={{
+                      backgroundColor: isSelected ? 'var(--se-row-active)' : undefined,
+                      color: isSelected ? 'var(--se-sidebar-title)' : 'var(--se-sidebar-item)',
+                    }}
+                    className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13.5px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+                  >
+                    <Avatar
+                      name={member.avatarText}
+                      size={20}
+                      variant="solid"
+                      color={member.avatarColor}
+                    />
+                    <span className="min-w-0 flex-1 truncate">
+                      {member.name}
+                      {isSelf && <span className="ml-1 text-[12px] text-tertiary">(我)</span>}
+                    </span>
+                  </button>
+                );
+              })
+            ) : (
+              <div className="px-2.5 py-1.5 text-[12px] text-tertiary">暂无成员</div>
+            )}
+          </div>
+        </div>
+
+        {/* 下栏：Project */}
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex shrink-0 items-center justify-between px-4 pt-3 pb-1.5">
+            <span className="text-[13px] font-medium text-tertiary">Project</span>
+            {isAdmin && (
+              <button
+                type="button"
+                aria-label="新建项目"
+                title="新建项目"
+                onClick={openCreateProjectView}
+                style={{
+                  backgroundColor:
+                    selection?.kind === 'create_project' ? 'var(--se-row-active)' : undefined,
+                }}
+                className="-mr-0.5 flex size-6 items-center justify-center rounded-md text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+              >
+                <Plus className="size-[16px]" />
+              </button>
+            )}
+          </div>
+
+          <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-2 pb-3">
+            {displayedProjects.length > 0 ? (
+              displayedProjects.map((proj) => {
+                const isSelected = selection?.kind === 'project' && selection.id === proj.id;
+                return (
+                  <button
+                    key={proj.id}
+                    type="button"
+                    onClick={() => {
+                      setSelection({ kind: 'project', id: proj.id });
+                      setDrillStack([]);
+                      closeMobileDrawer();
+                    }}
+                    style={{
+                      backgroundColor: isSelected ? 'var(--se-row-active)' : undefined,
+                      color: isSelected ? 'var(--se-sidebar-title)' : 'var(--se-sidebar-item)',
+                    }}
+                    className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13.5px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+                  >
+                    <Folder
+                      className={`size-[14px] shrink-0 ${
+                        isSelected ? 'text-primary' : 'text-tertiary'
+                      }`}
+                    />
+                    <span className="min-w-0 flex-1 truncate">{proj.name}</span>
+                  </button>
+                );
+              })
+            ) : (
+              <div className="px-2.5 py-1.5 text-[12px] text-tertiary">暂无项目</div>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
+  );
+
+  // 计算「我」与选中成员的共同项目（本人则展示我参与的项目）
+  const commonProjects = useMemo(() => {
+    if (!activeTeam || !selectedMember) return [];
+    const targetProjectSet = new Set(
+      getMemberVisibleProjectNames(activeTeam, selectedMember.userId),
+    );
+    return activeTeam.projects.filter(
+      (proj) => myVisibleProjectSet.has(proj.name) && targetProjectSet.has(proj.name),
+    );
+  }, [activeTeam, selectedMember, myVisibleProjectSet]);
+
+  const isViewingSelf = Boolean(selectedMember && selectedMember.userId === currentUser?.id);
+  const commonProjectsLabel = isViewingSelf
+    ? '我参与的项目'
+    : selectedMember?.gender === 'female'
+      ? '我和她的共同项目'
+      : '我和他的共同项目';
+
+  // 选中项目的派生信息（主群聊 / 数据来源 / 项目成员）
+  const selectedPrimaryGroup = useMemo(() => {
+    if (!activeTeam || !selectedProject) return null;
+    const primaryId = selectedProject.boundGroupIds[0];
+    if (!primaryId) return null;
+    return activeTeam.externalGroups.find((g) => g.id === primaryId) ?? null;
+  }, [activeTeam, selectedProject]);
+
+  const selectedDataSources = useMemo(() => {
+    if (!selectedProject) return [];
+    return selectedProject.dataSources ?? [];
+  }, [selectedProject]);
+
+  const selectedProjectMembers = useMemo(() => {
+    if (!activeTeam || !selectedProject) return [];
+    const members = getProjectVisibleMembers(activeTeam, selectedProject);
+    if (!currentUser) return members;
+    const self = members.find((m) => m.userId === currentUser.id);
+    if (!self) return members;
+    return [self, ...members.filter((m) => m.userId !== currentUser.id)];
+  }, [activeTeam, selectedProject, currentUser]);
+
+  const canViewProjectSpace = Boolean(
+    selectedProject && myVisibleProjectSet.has(selectedProject.name),
   );
 
   return (
@@ -590,618 +887,390 @@ export function TeamPage() {
         </div>
       )}
 
-      {/* 右侧主画布 */}
+      {/* 右侧极简主画布 */}
       <section
         style={{ backgroundColor: 'var(--se-canvas-bg)' }}
         className="relative flex min-w-0 flex-1 flex-col overflow-y-auto"
       >
-        <div className="mx-auto w-full max-w-[860px] px-6 pt-8 pb-14 sm:px-10">
-          {!activeTeam ? (
-            <div
-              style={{
-                backgroundColor: 'var(--se-card-bg)',
-                borderColor: 'var(--se-divider)',
-              }}
-              className="mt-10 rounded-[16px] border p-8 text-center"
-            >
-              <h1 className="text-[18px] font-semibold text-primary">尚未加入任何团队</h1>
-              <p className="mt-1.5 text-[13.5px] text-secondary">
-                创建新团队作为队长管理多项目权限，或输入邀请码加入已有团队。
-              </p>
-              <div className="mt-5 flex items-center justify-center gap-2.5">
+        {!activeTeam ? (
+          <div className="flex h-full items-center justify-center px-6">
+            <div className="text-center">
+              <p className="text-[15px] font-medium text-primary">尚未加入团队</p>
+              <div className="mt-4 flex items-center justify-center gap-2">
                 <Button
                   variant="soft"
                   color="secondary"
-                  size="md"
+                  size="sm"
                   pill
-                  onClick={openJoinTeamModal}
+                  onClick={() => teamActionsRef.current?.openJoinTeam()}
                 >
                   加入团队
                 </Button>
                 <Button
                   variant="solid"
                   color="primary"
-                  size="md"
+                  size="sm"
                   pill
-                  onClick={openCreateTeamModal}
+                  onClick={() => teamActionsRef.current?.openCreateTeam()}
                 >
                   创建团队
                 </Button>
               </div>
+              {!sidebarDocked && !showOverlayDrawer && (
+                <TeamSwitcherMenu actionsRef={teamActionsRef} />
+              )}
             </div>
-          ) : section === 'members' ? (
-            /* ===================== 视图一：Members（团队与成员） ===================== */
-            <>
-              {/* 顶栏：团队名 + 当前身份 + 加入/创建按钮 */}
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h1 className="truncate text-[24px] font-semibold tracking-tight text-primary">
-                      {activeTeam.name}
-                    </h1>
-                    {currentRole && (
-                      <span
-                        style={{
-                          backgroundColor: 'var(--se-row-active)',
-                          color: 'var(--se-sidebar-title)',
-                        }}
-                        className="inline-flex h-6 items-center rounded-full px-2.5 text-[12px] font-medium"
-                      >
-                        {roleLabel(currentRole)}
-                      </span>
-                    )}
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        aria-label="重命名团队"
-                        title="重命名团队"
-                        onClick={openRenameTeamModal}
-                        className="flex size-7 items-center justify-center rounded-lg text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
-                      >
-                        <EditPencil className="size-[14px]" />
-                      </button>
-                    )}
-                  </div>
-                  {activeTeam.description && (
-                    <p className="mt-1 text-[13px] text-tertiary">{activeTeam.description}</p>
-                  )}
-                </div>
-
-                <div className="flex shrink-0 items-center gap-2">
-                  <Button
-                    variant="soft"
-                    color="secondary"
-                    size="md"
-                    pill
-                    onClick={openJoinTeamModal}
-                  >
-                    <UserAdd className="size-[15px]" />
-                    <span>加入团队</span>
-                  </Button>
-                  <Button
-                    variant="solid"
-                    color="primary"
-                    size="md"
-                    pill
-                    onClick={openCreateTeamModal}
-                  >
-                    <Plus className="size-[15px]" />
-                    <span>创建团队</span>
-                  </Button>
-                </div>
-              </div>
-
-              {/* 团队邀请码与权限规则条 */}
-              <div
-                style={{
-                  backgroundColor: 'var(--se-card-bg)',
-                  borderColor: 'var(--se-divider)',
-                }}
-                className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-[14px] border px-4 py-3.5"
+          </div>
+        ) : activeRightView?.kind === 'member_common_projects' && selectedMember ? (
+          /* ===================== 共同项目二级列表（微信风格点入查看） ===================== */
+          <div className="flex h-full flex-col">
+            <header
+              style={{ borderColor: 'var(--se-divider)' }}
+              className="flex h-12 shrink-0 items-center gap-2 border-b px-4"
+            >
+              <Button
+                variant="ghost"
+                color="secondary"
+                size="sm"
+                uniform
+                pill={false}
+                aria-label="返回上一级"
+                title="返回"
+                onClick={popRightView}
+                className="-ml-1 rounded-lg text-secondary hover:text-primary"
               >
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="text-[12.5px] text-tertiary">团队邀请码</span>
-                  <code
-                    style={{
-                      backgroundColor: 'var(--se-row-active)',
-                      color: 'var(--se-sidebar-title)',
-                    }}
-                    className="rounded-md px-2.5 py-1 font-mono text-[13px] font-medium tracking-wider"
-                  >
-                    {activeTeam.inviteCode}
-                  </code>
+                <ChevronLeft className="size-[16px]" />
+              </Button>
+              <h1 className="truncate text-[14px] font-medium text-primary">
+                {commonProjectsLabel}
+              </h1>
+              <span className="text-[12.5px] text-tertiary">({commonProjects.length})</span>
+            </header>
+
+            <div className="flex-1 overflow-y-auto">
+              <div className="mx-auto w-full max-w-[540px] px-6 py-6 sm:px-10">
+                {commonProjects.length === 0 ? (
+                  <div className="py-16 text-center text-[13.5px] text-tertiary">
+                    暂无共同项目
+                  </div>
+                ) : (
+                  <div>
+                    {commonProjects.map((proj) => (
+                      <button
+                        key={proj.id}
+                        type="button"
+                        onClick={() => pushRightView({ kind: 'project', id: proj.id })}
+                        style={{ borderColor: 'var(--se-divider)' }}
+                        className="-mx-2.5 flex w-[calc(100%+20px)] items-center justify-between gap-3 rounded-[10px] border-b px-2.5 py-3.5 text-left last:border-b-0 transition-[background-color] hover:bg-[var(--se-row-hover)] cursor-pointer"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div
+                            style={{
+                              backgroundColor: 'var(--se-card-bg)',
+                              borderColor: 'var(--se-divider)',
+                            }}
+                            className="flex size-9 shrink-0 items-center justify-center rounded-[8px] border text-secondary"
+                          >
+                            <Folder className="size-[16px]" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="truncate text-[14px] font-medium text-primary">
+                              {proj.name}
+                            </div>
+                            {proj.description && (
+                              <div className="mt-0.5 truncate text-[12px] text-tertiary">
+                                {proj.description}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <ChevronRight className="size-[15px] shrink-0 text-tertiary" />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : activeRightView?.kind === 'member' && selectedMember ? (
+          /* ===================== 成员信息页（居中头像 + 极简明细） ===================== */
+          (() => {
+            const canManageMember =
+              isAdmin &&
+              selectedMember.role !== 'owner' &&
+              selectedMember.userId !== currentUser?.id;
+
+            const memberAdminMenu = canManageMember ? (
+              <Menu>
+                <Menu.Trigger>
                   <button
                     type="button"
-                    onClick={handleCopyInviteCode}
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[12.5px] text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                    aria-label={`管理成员 ${selectedMember.name}`}
+                    className="flex size-8 items-center justify-center rounded-lg text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer outline-none"
                   >
-                    {copiedCode ? (
-                      <>
-                        <Check className="size-[13px] text-primary" />
-                        <span className="text-primary">已复制</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="size-[13px]" />
-                        <span>复制</span>
-                      </>
-                    )}
+                    <DotsHorizontal className="size-[16px]" />
                   </button>
+                </Menu.Trigger>
+                <Menu.Content
+                  side="bottom"
+                  align="end"
+                  sideOffset={6}
+                  width={140}
+                  minWidth={140}
+                >
+                  {selectedMember.role === 'member' ? (
+                    <Menu.Item
+                      onSelect={() =>
+                        void updateMemberRole(activeTeam.id, selectedMember.userId, 'admin')
+                      }
+                    >
+                      <div className="flex items-center gap-2 text-[13px]">
+                        <ShieldPerson className="size-4 text-secondary" />
+                        <span>设为管理员</span>
+                      </div>
+                    </Menu.Item>
+                  ) : (
+                    <Menu.Item
+                      onSelect={() =>
+                        void updateMemberRole(activeTeam.id, selectedMember.userId, 'member')
+                      }
+                    >
+                      <div className="flex items-center gap-2 text-[13px]">
+                        <User className="size-4 text-secondary" />
+                        <span>取消管理员</span>
+                      </div>
+                    </Menu.Item>
+                  )}
+                  <Menu.Item onSelect={() => setRemovingMember(selectedMember)}>
+                    <div className="flex items-center gap-2 text-[13px] text-danger">
+                      <Trash className="size-4 text-danger" />
+                      <span>移出团队</span>
+                    </div>
+                  </Menu.Item>
+                </Menu.Content>
+              </Menu>
+            ) : null;
+
+            const memberDetailBody = (
+              <div
+                className={`relative mx-auto w-full max-w-[520px] px-6 pb-14 sm:px-10 ${
+                  canGoBack ? 'pt-10' : 'pt-14'
+                }`}
+              >
+                {!canGoBack && memberAdminMenu && (
+                  <div className="absolute top-5 right-6 sm:right-10">{memberAdminMenu}</div>
+                )}
+
+                {/* 居中大头像 + 姓名 + 团队职责 */}
+                <div className="flex flex-col items-center text-center">
+                  <Avatar
+                    name={selectedMember.avatarText}
+                    size={88}
+                    variant="solid"
+                    color={selectedMember.avatarColor}
+                  />
+                  <h1 className="mt-4 text-[22px] font-semibold tracking-tight text-primary">
+                    {selectedMember.name}
+                  </h1>
+                  <p className="mt-1 text-[13.5px] text-tertiary">
+                    {roleLabel(selectedMember.role)}
+                  </p>
                 </div>
 
-                <div className="text-[12.5px] text-tertiary">
-                  加入团队可见通用资料 · 加入项目专属群自动同步项目权限
-                </div>
-              </div>
-
-              {/* 成员列表 */}
-              <div className="mt-7">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-[15px] font-medium text-primary">成员</h2>
-                    <span className="text-[12.5px] text-tertiary">
-                      {activeTeam.members.length}
-                    </span>
+                {/* 方案 A：联系方式卡片（左对齐） + 共同项目独立卡片 */}
+                <div className="mt-9 space-y-3">
+                  {/* 卡片 1：联系与账号信息 */}
+                  <div
+                    style={{
+                      backgroundColor: 'var(--se-card-bg)',
+                      borderColor: 'var(--se-divider)',
+                    }}
+                    className="overflow-hidden rounded-[14px] border"
+                  >
+                    {(
+                      [
+                        { key: 'phone', label: '电话', value: selectedMember.phone, mono: false },
+                        { key: 'email', label: '邮箱', value: selectedMember.email, mono: false },
+                        { key: 'feishu', label: '飞书', value: selectedMember.feishuId, mono: true },
+                        { key: 'wechat', label: '企微', value: selectedMember.wechatId, mono: true },
+                      ] as const
+                    ).map((field) => (
+                      <div
+                        key={field.key}
+                        style={{ borderColor: 'var(--se-divider)' }}
+                        className="group flex items-center gap-6 border-b px-4 py-3.5 last:border-b-0"
+                      >
+                        <span className="w-[88px] shrink-0 text-[13.5px] text-secondary">
+                          {field.label}
+                        </span>
+                        <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                          <span
+                            className={`truncate text-left text-[13.5px] text-primary ${
+                              field.mono ? 'font-mono text-[13px]' : ''
+                            }`}
+                          >
+                            {field.value || '—'}
+                          </span>
+                          {field.value && (
+                            <button
+                              type="button"
+                              aria-label={`复制${field.label}`}
+                              title={`复制${field.label}`}
+                              onClick={() => handleCopyText(field.key, field.value)}
+                              className={`flex size-6 shrink-0 items-center justify-center rounded-md text-tertiary transition-opacity hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer ${
+                                copiedField === field.key
+                                  ? 'opacity-100 text-primary'
+                                  : 'opacity-0 group-hover:opacity-100'
+                              }`}
+                            >
+                              {copiedField === field.key ? (
+                                <Check className="size-[13.5px]" />
+                              ) : (
+                                <Copy className="size-[13px]" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
                   </div>
 
-                  <div className="w-[200px] sm:w-[230px]">
-                    <Input
-                      pill
-                      size="md"
-                      variant="outline"
-                      value={memberSearch}
-                      onChange={(e) => setMemberSearch(e.target.value)}
-                      placeholder="搜索成员"
-                      startAdornment={<Search className="size-[14px] text-tertiary" />}
-                      endAdornment={
-                        memberSearch ? (
-                          <button
-                            type="button"
-                            aria-label="清空搜索"
-                            onClick={() => setMemberSearch('')}
-                            className="flex items-center text-tertiary hover:text-primary cursor-pointer"
-                          >
-                            <CloseBold className="size-[11px]" />
-                          </button>
-                        ) : undefined
-                      }
+                  {/* 卡片 2：微信风格「我和他/她的共同项目」独立入口 */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      pushRightView({
+                        kind: 'member_common_projects',
+                        userId: selectedMember.userId,
+                      })
+                    }
+                    style={{
+                      backgroundColor: 'var(--se-card-bg)',
+                      borderColor: 'var(--se-divider)',
+                    }}
+                    className="flex w-full items-center justify-between gap-6 rounded-[14px] border px-4 py-3.5 text-left transition-[background-color] hover:bg-[var(--se-row-hover)] cursor-pointer"
+                  >
+                    <span className="shrink-0 text-[13.5px] text-primary">
+                      {commonProjectsLabel}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1 text-[13.5px] text-secondary">
+                      <span>{commonProjects.length} 个</span>
+                      <ChevronRight className="size-[15px] text-tertiary" />
+                    </span>
+                  </button>
+                </div>
+              </div>
+            );
+
+            if (!canGoBack) return memberDetailBody;
+
+            return (
+              <div className="flex h-full flex-col">
+                <header
+                  style={{ borderColor: 'var(--se-divider)' }}
+                  className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-4"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      color="secondary"
+                      size="sm"
+                      uniform
+                      pill={false}
+                      aria-label="返回上一级"
+                      title="返回"
+                      onClick={popRightView}
+                      className="-ml-1 rounded-lg text-secondary hover:text-primary"
+                    >
+                      <ChevronLeft className="size-[16px]" />
+                    </Button>
+                    <h1 className="truncate text-[14px] font-medium text-primary">成员信息</h1>
+                  </div>
+                  {memberAdminMenu}
+                </header>
+                <div className="flex-1 overflow-y-auto">{memberDetailBody}</div>
+              </div>
+            );
+          })()
+        ) : selection?.kind === 'create_project' ? (
+          /* ===================== 右栏：新建项目表单 ===================== */
+          <div className="flex h-full flex-col">
+            <header
+              style={{ borderColor: 'var(--se-divider)' }}
+              className="flex h-12 shrink-0 items-center gap-2 border-b px-4"
+            >
+              <Button
+                variant="ghost"
+                color="secondary"
+                size="sm"
+                uniform
+                pill={false}
+                aria-label="返回"
+                title="返回"
+                onClick={exitCreateProjectView}
+                className="-ml-1 rounded-lg text-secondary hover:text-primary"
+              >
+                <ChevronLeft className="size-[16px]" />
+              </Button>
+              <h1 className="text-[14px] font-medium text-primary">新建项目</h1>
+            </header>
+
+            <div className="flex-1 overflow-y-auto">
+              <div className="mx-auto w-full max-w-[540px] space-y-6 px-6 py-8 sm:px-10">
+                {/* 区块 1：基础信息 */}
+                <div
+                  style={{
+                    backgroundColor: 'var(--se-card-bg)',
+                    borderColor: 'var(--se-divider)',
+                  }}
+                  className="overflow-hidden rounded-[14px] border"
+                >
+                  <div
+                    style={{ borderColor: 'var(--se-divider)' }}
+                    className="border-b px-4 py-3.5"
+                  >
+                    <label
+                      htmlFor="new-project-name"
+                      className="mb-1.5 flex items-center gap-1 text-[12px] text-tertiary"
+                    >
+                      <span>项目名称</span>
+                      <span className="text-danger">*</span>
+                    </label>
+                    <input
+                      id="new-project-name"
+                      ref={newProjectInputRef}
+                      value={newProjectName}
+                      onChange={(e) => {
+                        setNewProjectName(e.target.value);
+                        setCreateProjectError('');
+                      }}
+                      className="w-full bg-transparent text-[14px] text-primary outline-none"
+                    />
+                  </div>
+
+                  <div className="px-4 py-3.5">
+                    <label
+                      htmlFor="new-project-desc"
+                      className="mb-1.5 block text-[12px] text-tertiary"
+                    >
+                      项目简介
+                    </label>
+                    <textarea
+                      id="new-project-desc"
+                      rows={3}
+                      value={newProjectDesc}
+                      onChange={(e) => setNewProjectDesc(e.target.value)}
+                      className="w-full resize-none bg-transparent text-[13.5px] leading-[1.6] text-primary outline-none"
                     />
                   </div>
                 </div>
 
-                <div className="mt-3">
-                  {filteredMembers.length === 0 ? (
-                    <div
-                      style={{ borderColor: 'var(--se-divider)' }}
-                      className="rounded-[14px] border border-dashed py-10 text-center text-[13px] text-tertiary"
-                    >
-                      未找到匹配的团队成员
-                    </div>
-                  ) : (
-                    filteredMembers.map((member) => {
-                      const isSelf = member.userId === currentUser?.id;
-                      const canManageMember = isAdmin && member.role !== 'owner' && !isSelf;
-                      const allMemberProjects = getMemberVisibleProjectNames(
-                        activeTeam,
-                        member.userId,
-                      );
-                      const visibleMemberProjects = isAdmin
-                        ? allMemberProjects
-                        : allMemberProjects.filter((p) => myVisibleProjectSet.has(p));
-                      const isMenuOpen = openMemberMenuId === member.userId;
-
-                      return (
-                        <div
-                          key={member.userId}
-                          style={{ borderColor: 'var(--se-divider)' }}
-                          className="group -mx-2.5 flex items-center justify-between gap-4 rounded-[10px] border-b px-2.5 py-3 last:border-b-0 transition-[background-color] hover:bg-[var(--se-row-hover)]"
-                        >
-                          {/* 左侧：头像 + 姓名 + 职务 */}
-                          <div className="flex min-w-0 flex-1 items-center gap-3">
-                            <Avatar
-                              name={member.avatarText}
-                              size={32}
-                              variant="solid"
-                              color={member.avatarColor}
-                            />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span className="truncate text-[14px] font-medium text-primary">
-                                  {member.name}
-                                </span>
-                                {isSelf && (
-                                  <span className="text-[11.5px] text-tertiary">(我)</span>
-                                )}
-                              </div>
-                              <div className="truncate text-[12px] text-tertiary">
-                                {member.title}
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* 右侧：由外部群同步的可访问项目 + 角色 + 管理菜单 */}
-                          <div className="flex shrink-0 items-center gap-3">
-                            <div className="hidden items-center gap-1.5 sm:flex">
-                              {visibleMemberProjects.length > 0 ? (
-                                <>
-                                  {visibleMemberProjects.slice(0, 3).map((projName) => (
-                                    <span
-                                      key={projName}
-                                      style={{ backgroundColor: 'var(--se-row-active)' }}
-                                      className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11.5px] text-secondary"
-                                    >
-                                      <Folder className="size-[10px] text-tertiary" />
-                                      <span>{projName}</span>
-                                    </span>
-                                  ))}
-                                  {visibleMemberProjects.length > 3 && (
-                                    <span className="text-[11.5px] text-tertiary">
-                                      +{visibleMemberProjects.length - 3}
-                                    </span>
-                                  )}
-                                </>
-                              ) : allMemberProjects.length === 0 ? (
-                                <span className="text-[12px] text-tertiary">仅通用资料</span>
-                              ) : null}
-                            </div>
-
-                            <span
-                              style={{
-                                backgroundColor:
-                                  member.role === 'owner'
-                                    ? 'var(--se-row-active)'
-                                    : 'transparent',
-                                borderColor:
-                                  member.role === 'admin'
-                                    ? 'var(--se-divider)'
-                                    : 'transparent',
-                              }}
-                              className={`inline-flex min-w-[54px] items-center justify-center rounded-full border px-2.5 py-0.5 text-[12px] ${
-                                member.role === 'owner'
-                                  ? 'font-medium text-primary'
-                                  : member.role === 'admin'
-                                    ? 'text-secondary'
-                                    : 'text-tertiary'
-                              }`}
-                            >
-                              {roleLabel(member.role)}
-                            </span>
-
-                            <div className="flex w-7 shrink-0 items-center justify-center">
-                              {canManageMember && (
-                                <div
-                                  className={`transition-opacity ${
-                                    isMenuOpen
-                                      ? 'opacity-100'
-                                      : 'opacity-0 group-hover:opacity-100'
-                                  }`}
-                                >
-                                  <Menu
-                                    onOpen={() => setOpenMemberMenuId(member.userId)}
-                                    onClose={() =>
-                                      setOpenMemberMenuId((prev) =>
-                                        prev === member.userId ? null : prev,
-                                      )
-                                    }
-                                  >
-                                    <Menu.Trigger>
-                                      <button
-                                        type="button"
-                                        aria-label={`管理成员 ${member.name}`}
-                                        className="flex size-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-[var(--se-row-active)] hover:text-primary cursor-pointer outline-none"
-                                      >
-                                        <DotsHorizontal className="size-[15px]" />
-                                      </button>
-                                    </Menu.Trigger>
-                                    <Menu.Content
-                                      side="bottom"
-                                      align="end"
-                                      sideOffset={6}
-                                      width={144}
-                                      minWidth={144}
-                                    >
-                                      {member.role === 'member' ? (
-                                        <Menu.Item
-                                          onSelect={() =>
-                                            void updateMemberRole(
-                                              activeTeam.id,
-                                              member.userId,
-                                              'admin',
-                                            )
-                                          }
-                                        >
-                                          <div className="flex items-center gap-2 text-[13px]">
-                                            <ShieldPerson className="size-4 text-secondary" />
-                                            <span>设为管理员</span>
-                                          </div>
-                                        </Menu.Item>
-                                      ) : (
-                                        <Menu.Item
-                                          onSelect={() =>
-                                            void updateMemberRole(
-                                              activeTeam.id,
-                                              member.userId,
-                                              'member',
-                                            )
-                                          }
-                                        >
-                                          <div className="flex items-center gap-2 text-[13px]">
-                                            <User className="size-4 text-secondary" />
-                                            <span>取消管理员</span>
-                                          </div>
-                                        </Menu.Item>
-                                      )}
-                                      <Menu.Item onSelect={() => setRemovingMember(member)}>
-                                        <div className="flex items-center gap-2 text-[13px] text-danger">
-                                          <Trash className="size-4 text-danger" />
-                                          <span>移出团队</span>
-                                        </div>
-                                      </Menu.Item>
-                                    </Menu.Content>
-                                  </Menu>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            </>
-          ) : (
-            /* ===================== 视图二：Projects（项目与群权限） ===================== */
-            <>
-              {/* 顶栏 */}
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="min-w-0 flex-1">
-                  <h1 className="text-[24px] font-semibold tracking-tight text-primary">
-                    Projects
-                  </h1>
-                  <p className="mt-1 text-[13px] text-tertiary">
-                    项目作为 Space 可见范围权限边界，通过绑定专属外部群自动同步成员权限。
-                  </p>
-                </div>
-
-                {isAdmin ? (
-                  <Button
-                    variant="solid"
-                    color="primary"
-                    size="md"
-                    pill
-                    onClick={openCreateProjectModal}
-                  >
-                    <Plus className="size-[15px]" />
-                    <span>New project</span>
-                  </Button>
-                ) : (
-                  <span
-                    style={{ borderColor: 'var(--se-divider)' }}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] text-tertiary"
-                  >
-                    <Lock className="size-[12px]" />
-                    <span>仅队长 / 管理员可管理项目</span>
-                  </span>
-                )}
-              </div>
-
-              {/* Section 1：项目与专属权限群 */}
-              <div className="mt-6 space-y-3">
-                {displayedProjects.length === 0 ? (
-                  <div
-                    style={{ borderColor: 'var(--se-divider)' }}
-                    className="rounded-[14px] border border-dashed py-12 text-center"
-                  >
-                    <p className="text-[14px] text-secondary">
-                      {isAdmin ? '当前团队暂无项目' : '暂未加入任何项目权限群'}
-                    </p>
-                    <p className="mt-1 text-[12.5px] text-tertiary">
-                      {isAdmin
-                        ? '点击右上角 New project 创建项目并绑定专属外部群聊'
-                        : '加入对应项目的专属外部群后，该项目及其 Space 资料会自动对你可见'}
-                    </p>
-                  </div>
-                ) : (
-                  displayedProjects.map((proj) => {
-                    const boundGroups = proj.boundGroupIds
-                      .map((gid) => groupMap.get(gid))
-                      .filter((g): g is ExternalGroupBinding => Boolean(g));
-                    const syncedMembers = getProjectVisibleMembers(activeTeam, proj);
-                    const isMenuOpen = openProjectMenuId === proj.id;
-                    const itemCount = projectItemCounts[proj.name];
-
-                    return (
-                      <div
-                        key={proj.id}
-                        style={{
-                          backgroundColor: 'var(--se-card-bg)',
-                          borderColor: 'var(--se-divider)',
-                        }}
-                        className="rounded-[14px] border p-4"
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex min-w-0 items-start gap-3">
-                            <div
-                              style={{
-                                backgroundColor: 'var(--se-canvas-bg)',
-                                borderColor: 'var(--se-divider)',
-                              }}
-                              className="flex size-9 shrink-0 items-center justify-center rounded-[8px] border text-secondary"
-                            >
-                              <Folder className="size-[16px]" />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-[15px] font-medium text-primary">
-                                  {proj.name}
-                                </span>
-                                {typeof itemCount === 'number' && (
-                                  <span className="text-[12px] text-tertiary">
-                                    {itemCount} 条资料
-                                  </span>
-                                )}
-                              </div>
-                              {proj.description && (
-                                <p className="mt-0.5 text-[12.5px] text-tertiary">
-                                  {proj.description}
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            {isAdmin ? (
-                              <>
-                                <Button
-                                  variant="soft"
-                                  color="secondary"
-                                  size="xs"
-                                  pill={false}
-                                  onClick={() => openBindGroupsModal(proj)}
-                                >
-                                  <LinkIcon className="size-[13px]" />
-                                  <span>绑定群聊</span>
-                                </Button>
-
-                                <Menu
-                                  onOpen={() => setOpenProjectMenuId(proj.id)}
-                                  onClose={() =>
-                                    setOpenProjectMenuId((prev) =>
-                                      prev === proj.id ? null : prev,
-                                    )
-                                  }
-                                >
-                                  <Menu.Trigger>
-                                    <button
-                                      type="button"
-                                      aria-label={`项目 ${proj.name} 更多操作`}
-                                      style={{
-                                        backgroundColor: isMenuOpen
-                                          ? 'var(--se-row-active)'
-                                          : undefined,
-                                      }}
-                                      className="flex size-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer outline-none"
-                                    >
-                                      <DotsHorizontal className="size-[15px]" />
-                                    </button>
-                                  </Menu.Trigger>
-                                  <Menu.Content
-                                    side="bottom"
-                                    align="end"
-                                    sideOffset={6}
-                                    width={144}
-                                    minWidth={144}
-                                  >
-                                    <Menu.Item onSelect={() => openBindGroupsModal(proj)}>
-                                      <div className="flex items-center gap-2 text-[13px]">
-                                        <LinkIcon className="size-4 text-secondary" />
-                                        <span>管理绑定群聊</span>
-                                      </div>
-                                    </Menu.Item>
-                                    <Menu.Item onSelect={() => openRenameProjectModal(proj)}>
-                                      <div className="flex items-center gap-2 text-[13px]">
-                                        <EditPencil className="size-4 text-secondary" />
-                                        <span>Rename</span>
-                                      </div>
-                                    </Menu.Item>
-                                    <Menu.Item onSelect={() => setDeletingProject(proj)}>
-                                      <div className="flex items-center gap-2 text-[13px] text-danger">
-                                        <Trash className="size-4 text-danger" />
-                                        <span>Delete</span>
-                                      </div>
-                                    </Menu.Item>
-                                  </Menu.Content>
-                                </Menu>
-                              </>
-                            ) : (
-                              <span
-                                style={{ backgroundColor: 'var(--se-row-active)' }}
-                                className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11.5px] text-secondary"
-                              >
-                                <Check className="size-[11px]" />
-                                <span>已通过群聊获权</span>
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* 底部：绑定的专属外部群 + 自动同步的可见成员 */}
-                        <div
-                          style={{ borderColor: 'var(--se-divider)' }}
-                          className="mt-3.5 flex flex-wrap items-center justify-between gap-3 border-t pt-3"
-                        >
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {boundGroups.length > 0 ? (
-                              boundGroups.map((g) => (
-                                <span
-                                  key={g.id}
-                                  style={{
-                                    backgroundColor: 'var(--se-canvas-bg)',
-                                    borderColor: 'var(--se-divider)',
-                                  }}
-                                  className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[12px] text-secondary"
-                                >
-                                  <Chat className="size-[12px] text-tertiary" />
-                                  <span>
-                                    {g.platformLabel} · {g.groupName}
-                                  </span>
-                                  <span className="text-tertiary">{g.memberCount}人</span>
-                                </span>
-                              ))
-                            ) : (
-                              <span className="text-[12px] text-tertiary">
-                                未绑定专属外部群 · 暂无人通过群聊获得该项目查看权限
-                              </span>
-                            )}
-                          </div>
-
-                          <div
-                            className="flex items-center gap-2"
-                            title={
-                              syncedMembers.length > 0
-                                ? `可见成员：${syncedMembers.map((m) => m.name).join('、')}`
-                                : '暂无团队成员获权'
-                            }
-                          >
-                            {syncedMembers.length > 0 && (
-                              <div className="flex items-center -space-x-1.5">
-                                {syncedMembers.slice(0, 4).map((m) => (
-                                  <div
-                                    key={m.userId}
-                                    style={{ borderColor: 'var(--se-card-bg)' }}
-                                    className="rounded-full border-2"
-                                  >
-                                    <Avatar
-                                      name={m.avatarText}
-                                      size={20}
-                                      variant="solid"
-                                      color={m.avatarColor}
-                                    />
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                            <span className="text-[12px] text-tertiary">
-                              {syncedMembers.length} 位团队成员可见
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-
-              {/* Section 2：跨项目群聊（无项目权限效力） */}
-              {multiProjectGroups.length > 0 && (
-                <div className="mt-8">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <h2 className="text-[14px] font-medium text-primary">
-                      跨项目群聊（无项目效力）
-                    </h2>
-                    <span className="text-[12px] text-tertiary">
-                      仅自动同步记录到 Space，不授予单一项目的查看权限
+                {/* 区块 2：关联群聊（必填） */}
+                <div>
+                  <div className="mb-2 px-1">
+                    <span className="flex items-center gap-1 text-[13px] font-medium text-primary">
+                      <span>关联群聊</span>
+                      <span className="text-danger">*</span>
                     </span>
                   </div>
 
@@ -1210,289 +1279,543 @@ export function TeamPage() {
                       backgroundColor: 'var(--se-card-bg)',
                       borderColor: 'var(--se-divider)',
                     }}
-                    className="mt-2.5 overflow-hidden rounded-[14px] border"
+                    className="rounded-[14px] border px-4 py-3.5"
                   >
-                    {multiProjectGroups.map((g) => (
+                    {primaryGroupDraft ? (
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <Chat className="size-[15px] shrink-0 text-secondary" />
+                          <span className="truncate text-[13.5px] font-medium text-primary">
+                            {primaryGroupDraft.groupName}
+                          </span>
+                          <span
+                            style={{ backgroundColor: 'var(--se-row-active)' }}
+                            className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-secondary"
+                          >
+                            {formatPlatformTag(
+                              primaryGroupDraft.platform,
+                              primaryGroupDraft.platformLabel,
+                            )}
+                          </span>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openGroupConnector('create_primary')}
+                            className="rounded-md px-2 py-1 text-[12px] text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                          >
+                            更换
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="解除关联群聊"
+                            onClick={() => setPrimaryGroupDraft(null)}
+                            className="flex size-6 items-center justify-center rounded-md text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                          >
+                            <CloseBold className="size-[11px]" />
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-4">
+                        <span className="text-[13.5px] text-tertiary">暂未关联</span>
+                        <Button
+                          variant="soft"
+                          color="secondary"
+                          size="xs"
+                          pill={false}
+                          onClick={() => openGroupConnector('create_primary')}
+                        >
+                          <LinkIcon className="size-[13px]" />
+                          <span>关联群聊</span>
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 区块 3：数据来源 */}
+                <div>
+                  <div className="mb-2 px-1">
+                    <span className="text-[13px] font-medium text-primary">数据来源</span>
+                  </div>
+
+                  <div
+                    style={{
+                      backgroundColor: 'var(--se-card-bg)',
+                      borderColor: 'var(--se-divider)',
+                    }}
+                    className="overflow-hidden rounded-[14px] border"
+                  >
+                    {dataSourceDrafts.map((source) => (
                       <div
-                        key={g.id}
+                        key={source.id}
                         style={{ borderColor: 'var(--se-divider)' }}
-                        className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 last:border-b-0"
+                        className="flex items-center justify-between gap-3 border-b px-4 py-3"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
-                          <Chat className="size-[15px] shrink-0 text-tertiary" />
+                          <DataSourceIcon
+                            kind={source.kind}
+                            className="size-[14px] shrink-0 text-tertiary"
+                          />
                           <span className="truncate text-[13.5px] text-primary">
-                            {g.platformLabel} · {g.groupName}
+                            {source.name}
                           </span>
-                          <span className="text-[12px] text-tertiary">{g.memberCount}人</span>
+                          <span
+                            style={{ backgroundColor: 'var(--se-row-active)' }}
+                            className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-secondary"
+                          >
+                            {source.providerLabel}
+                          </span>
                         </div>
-                        <span
-                          style={{ borderColor: 'var(--se-divider)' }}
-                          className="rounded-full border px-2.5 py-0.5 text-[11.5px] text-tertiary"
+                        <button
+                          type="button"
+                          aria-label={`移除来源 ${source.name}`}
+                          onClick={() =>
+                            setDataSourceDrafts((prev) =>
+                              prev.filter((item) => item.id !== source.id),
+                            )
+                          }
+                          className="flex size-6 shrink-0 items-center justify-center rounded-md text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
                         >
-                          多项目群 · 无项目效力
-                        </span>
+                          <CloseBold className="size-[11px]" />
+                        </button>
+                      </div>
+                    ))}
+
+                    <div className="flex items-center justify-between gap-4 px-4 py-3">
+                      <span className="text-[13px] text-tertiary">
+                        {dataSourceDrafts.length === 0
+                          ? '暂无来源'
+                          : `已添加 ${dataSourceDrafts.length} 个`}
+                      </span>
+                      <Button
+                        variant="soft"
+                        color="secondary"
+                        size="xs"
+                        pill={false}
+                        onClick={() => openGroupConnector('create_data_source')}
+                      >
+                        <Plus className="size-[13px]" />
+                        <span>添加来源</span>
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+
+                {createProjectError && (
+                  <p className="px-1 text-[12.5px] text-danger">{createProjectError}</p>
+                )}
+
+                {/* 底部操作栏 */}
+                <div className="flex items-center justify-end gap-2.5 pt-1">
+                  <Button
+                    variant="soft"
+                    color="secondary"
+                    size="md"
+                    pill={false}
+                    onClick={exitCreateProjectView}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="solid"
+                    color="primary"
+                    size="md"
+                    pill={false}
+                    onClick={() => void handleSubmitCreateProject()}
+                  >
+                    Create
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : activeRightView?.kind === 'project_data_sources' && selectedProject ? (
+          /* ===================== 项目二级视图：数据来源 ===================== */
+          <div className="flex h-full flex-col">
+            <header
+              style={{ borderColor: 'var(--se-divider)' }}
+              className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-4"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <Button
+                  variant="ghost"
+                  color="secondary"
+                  size="sm"
+                  uniform
+                  pill={false}
+                  aria-label="返回上一级"
+                  title="返回"
+                  onClick={popRightView}
+                  className="-ml-1 rounded-lg text-secondary hover:text-primary"
+                >
+                  <ChevronLeft className="size-[16px]" />
+                </Button>
+                <h1 className="truncate text-[14px] font-medium text-primary">数据来源</h1>
+                <span className="text-[12.5px] text-tertiary">
+                  ({selectedDataSources.length})
+                </span>
+              </div>
+
+              {isAdmin && (
+                <Button
+                  variant="soft"
+                  color="secondary"
+                  size="xs"
+                  pill={false}
+                  onClick={() => openGroupConnector('edit_data_source')}
+                >
+                  <Plus className="size-[13px]" />
+                  <span>添加来源</span>
+                </Button>
+              )}
+            </header>
+
+            <div className="flex-1 overflow-y-auto">
+              <div className="mx-auto w-full max-w-[540px] px-6 py-6 sm:px-10">
+                {selectedDataSources.length === 0 ? (
+                  <div className="py-16 text-center text-[13.5px] text-tertiary">
+                    暂无数据来源
+                  </div>
+                ) : (
+                  <div>
+                    {selectedDataSources.map((source) => (
+                      <div
+                        key={source.id}
+                        style={{ borderColor: 'var(--se-divider)' }}
+                        className="-mx-2.5 flex items-center justify-between gap-3 border-b px-2.5 py-3.5 last:border-b-0"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div
+                            style={{
+                              backgroundColor: 'var(--se-card-bg)',
+                              borderColor: 'var(--se-divider)',
+                            }}
+                            className="flex size-8 shrink-0 items-center justify-center rounded-[8px] border text-secondary"
+                          >
+                            <DataSourceIcon kind={source.kind} className="size-[14px]" />
+                          </div>
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="truncate text-[14px] text-primary">
+                              {source.name}
+                            </span>
+                            <span
+                              style={{ backgroundColor: 'var(--se-row-active)' }}
+                              className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-secondary"
+                            >
+                              {source.providerLabel}
+                            </span>
+                          </div>
+                        </div>
+
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            aria-label={`移除来源 ${source.name}`}
+                            title="移除来源"
+                            onClick={() => void handleRemoveProjectDataSource(source.id)}
+                            className="flex size-7 shrink-0 items-center justify-center rounded-md text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                          >
+                            <CloseBold className="size-[11px]" />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : activeRightView?.kind === 'project_members' && selectedProject ? (
+          /* ===================== 项目二级视图：项目成员 ===================== */
+          <div className="flex h-full flex-col">
+            <header
+              style={{ borderColor: 'var(--se-divider)' }}
+              className="flex h-12 shrink-0 items-center gap-2 border-b px-4"
+            >
+              <Button
+                variant="ghost"
+                color="secondary"
+                size="sm"
+                uniform
+                pill={false}
+                aria-label="返回上一级"
+                title="返回"
+                onClick={popRightView}
+                className="-ml-1 rounded-lg text-secondary hover:text-primary"
+              >
+                <ChevronLeft className="size-[16px]" />
+              </Button>
+              <h1 className="truncate text-[14px] font-medium text-primary">项目成员</h1>
+              <span className="text-[12.5px] text-tertiary">
+                ({selectedProjectMembers.length})
+              </span>
+            </header>
+
+            <div className="flex-1 overflow-y-auto">
+              <div className="mx-auto w-full max-w-[540px] px-6 py-6 sm:px-10">
+                {selectedProjectMembers.length === 0 ? (
+                  <div className="py-16 text-center text-[13.5px] text-tertiary">
+                    暂无项目成员
+                  </div>
+                ) : (
+                  <div>
+                    {selectedProjectMembers.map((member) => {
+                      const isSelf = member.userId === currentUser?.id;
+                      return (
+                        <button
+                          key={member.userId}
+                          type="button"
+                          onClick={() => pushRightView({ kind: 'member', id: member.userId })}
+                          style={{ borderColor: 'var(--se-divider)' }}
+                          className="-mx-2.5 flex w-[calc(100%+20px)] items-center justify-between gap-3 rounded-[10px] border-b px-2.5 py-3 text-left last:border-b-0 transition-[background-color] hover:bg-[var(--se-row-hover)] cursor-pointer"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <Avatar
+                              name={member.avatarText}
+                              size={32}
+                              variant="solid"
+                              color={member.avatarColor}
+                            />
+                            <span className="truncate text-[14px] font-medium text-primary">
+                              {member.name}
+                              {isSelf && (
+                                <span className="ml-1 text-[12px] font-normal text-tertiary">
+                                  (我)
+                                </span>
+                              )}
+                            </span>
+                          </div>
+
+                          <span className="flex shrink-0 items-center gap-1.5 text-[12.5px] text-tertiary">
+                            <span>{roleLabel(member.role)}</span>
+                            <ChevronRight className="size-[15px]" />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : activeRightView?.kind === 'project' && selectedProject ? (
+          /* ===================== 项目详情页（极简居中布局，对齐 Member 页） ===================== */
+          (() => {
+            const projectAdminMenu = isAdmin ? (
+              <Menu>
+                <Menu.Trigger>
+                  <button
+                    type="button"
+                    aria-label={`管理项目 ${selectedProject.name}`}
+                    className="flex size-8 items-center justify-center rounded-lg text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer outline-none"
+                  >
+                    <DotsHorizontal className="size-[16px]" />
+                  </button>
+                </Menu.Trigger>
+                <Menu.Content
+                  side="bottom"
+                  align="end"
+                  sideOffset={6}
+                  width={140}
+                  minWidth={140}
+                >
+                  <Menu.Item onSelect={() => openEditProjectModal(selectedProject)}>
+                    <div className="flex items-center gap-2 text-[13px]">
+                      <EditPencil className="size-4 text-secondary" />
+                      <span>编辑信息</span>
+                    </div>
+                  </Menu.Item>
+                  <Menu.Item onSelect={() => setDeletingProject(selectedProject)}>
+                    <div className="flex items-center gap-2 text-[13px] text-danger">
+                      <Trash className="size-4 text-danger" />
+                      <span>删除项目</span>
+                    </div>
+                  </Menu.Item>
+                </Menu.Content>
+              </Menu>
+            ) : null;
+
+            const projectDetailBody = (
+              <div
+                className={`relative mx-auto w-full max-w-[520px] px-6 pb-14 sm:px-10 ${
+                  canGoBack ? 'pt-10' : 'pt-14'
+                }`}
+              >
+                {!canGoBack && projectAdminMenu && (
+                  <div className="absolute top-5 right-6 sm:right-10">{projectAdminMenu}</div>
+                )}
+
+                {/* 居中项目图标 + 名称 + 简介 */}
+                <div className="flex flex-col items-center text-center">
+                  <div
+                    style={{
+                      backgroundColor: 'var(--se-card-bg)',
+                      borderColor: 'var(--se-divider)',
+                    }}
+                    className="flex size-[72px] items-center justify-center rounded-[20px] border text-secondary"
+                  >
+                    <Folder className="size-[28px]" />
+                  </div>
+                  <h1 className="mt-4 text-[22px] font-semibold tracking-tight text-primary">
+                    {selectedProject.name}
+                  </h1>
+                  {selectedProject.description && (
+                    <p className="mt-1.5 max-w-[400px] text-[13.5px] leading-[1.55] text-tertiary">
+                      {selectedProject.description}
+                    </p>
+                  )}
                 </div>
-              )}
-            </>
-          )}
-        </div>
+
+                {/* 极简两张卡片：群聊绑定 + 成员与资料 */}
+                <div className="mt-9 space-y-3">
+                  {/* 卡片 1：关联群聊 + 数据来源 */}
+                  <div
+                    style={{
+                      backgroundColor: 'var(--se-card-bg)',
+                      borderColor: 'var(--se-divider)',
+                    }}
+                    className="overflow-hidden rounded-[14px] border"
+                  >
+                    <div
+                      style={{ borderColor: 'var(--se-divider)' }}
+                      className="flex items-center gap-6 border-b px-4 py-3.5"
+                    >
+                      <span className="w-[88px] shrink-0 text-[13.5px] text-secondary">
+                        关联群聊
+                      </span>
+                      <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                        {selectedPrimaryGroup ? (
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="truncate text-[13.5px] text-primary">
+                              {selectedPrimaryGroup.groupName}
+                            </span>
+                            <span
+                              style={{ backgroundColor: 'var(--se-row-active)' }}
+                              className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-secondary"
+                            >
+                              {formatPlatformTag(
+                                selectedPrimaryGroup.platform,
+                                selectedPrimaryGroup.platformLabel,
+                              )}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-[13.5px] text-tertiary">未关联</span>
+                        )}
+
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => openGroupConnector('edit_primary')}
+                            className="shrink-0 rounded-md px-2 py-1 text-[12px] text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                          >
+                            更换
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        pushRightView({
+                          kind: 'project_data_sources',
+                          projectId: selectedProject.id,
+                        })
+                      }
+                      className="flex w-full items-center justify-between gap-6 px-4 py-3.5 text-left transition-[background-color] hover:bg-[var(--se-row-hover)] cursor-pointer"
+                    >
+                      <span className="shrink-0 text-[13.5px] text-secondary">数据来源</span>
+                      <span className="flex shrink-0 items-center gap-1 text-[13.5px] text-secondary">
+                        <span>{selectedDataSources.length} 个</span>
+                        <ChevronRight className="size-[15px] text-tertiary" />
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* 卡片 2：项目成员 + 项目资料 */}
+                  <div
+                    style={{
+                      backgroundColor: 'var(--se-card-bg)',
+                      borderColor: 'var(--se-divider)',
+                    }}
+                    className="overflow-hidden rounded-[14px] border"
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        pushRightView({
+                          kind: 'project_members',
+                          projectId: selectedProject.id,
+                        })
+                      }
+                      style={{ borderColor: 'var(--se-divider)' }}
+                      className="flex w-full items-center justify-between gap-6 border-b px-4 py-3.5 text-left last:border-b-0 transition-[background-color] hover:bg-[var(--se-row-hover)] cursor-pointer"
+                    >
+                      <span className="shrink-0 text-[13.5px] text-primary">项目成员</span>
+                      <span className="flex shrink-0 items-center gap-1 text-[13.5px] text-secondary">
+                        <span>{selectedProjectMembers.length} 人</span>
+                        <ChevronRight className="size-[15px] text-tertiary" />
+                      </span>
+                    </button>
+
+                    {canViewProjectSpace && (
+                      <button
+                        type="button"
+                        onClick={() => void handleOpenProjectSpace()}
+                        className="flex w-full items-center justify-between gap-6 px-4 py-3.5 text-left transition-[background-color] hover:bg-[var(--se-row-hover)] cursor-pointer"
+                      >
+                        <span className="shrink-0 text-[13.5px] text-primary">项目资料</span>
+                        <span className="flex shrink-0 items-center gap-1 text-[13.5px] text-secondary">
+                          <span>查看 Space</span>
+                          <ChevronRight className="size-[15px] text-tertiary" />
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+
+            if (!canGoBack) return projectDetailBody;
+
+            return (
+              <div className="flex h-full flex-col">
+                <header
+                  style={{ borderColor: 'var(--se-divider)' }}
+                  className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-4"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      color="secondary"
+                      size="sm"
+                      uniform
+                      pill={false}
+                      aria-label="返回上一级"
+                      title="返回"
+                      onClick={popRightView}
+                      className="-ml-1 rounded-lg text-secondary hover:text-primary"
+                    >
+                      <ChevronLeft className="size-[16px]" />
+                    </Button>
+                    <h1 className="truncate text-[14px] font-medium text-primary">项目详情</h1>
+                  </div>
+                  {projectAdminMenu}
+                </header>
+                <div className="flex-1 overflow-y-auto">{projectDetailBody}</div>
+              </div>
+            );
+          })()
+        ) : (
+          <div className="flex h-full items-center justify-center px-6 text-[13.5px] text-tertiary">
+            从左侧选择成员或项目查看详情
+          </div>
+        )}
       </section>
-
-      {/* ===================== 弹窗：创建团队 ===================== */}
-      {createTeamOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4"
-          onClick={() => setCreateTeamOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="create-team-title"
-            style={{
-              backgroundColor: 'var(--se-card-bg)',
-              borderColor: 'var(--se-divider)',
-              boxShadow: 'var(--se-popover-shadow)',
-            }}
-            className="w-full max-w-[400px] rounded-[16px] border p-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h2 id="create-team-title" className="text-[15px] font-semibold text-primary">
-                创建团队
-              </h2>
-              <button
-                type="button"
-                aria-label="关闭"
-                onClick={() => setCreateTeamOpen(false)}
-                className="flex size-7 items-center justify-center rounded-md text-secondary hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
-              >
-                <CloseBold className="size-[13px]" />
-              </button>
-            </div>
-
-            <p className="mt-1.5 text-[12.5px] text-tertiary">
-              创建后你将成为该团队队长，可管理成员、创建项目并绑定专属外部群聊。
-            </p>
-
-            <div className="mt-4 space-y-3">
-              <div>
-                <label className="mb-1 block text-[12px] font-medium text-secondary">
-                  团队名称
-                </label>
-                <Input
-                  ref={createTeamInputRef}
-                  value={newTeamName}
-                  onChange={(e) => {
-                    setNewTeamName(e.target.value);
-                    setCreateTeamError('');
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      void handleSubmitCreateTeam();
-                    }
-                  }}
-                  size="lg"
-                  placeholder="例如：商业化运营部"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-[12px] font-medium text-secondary">
-                  简介（可选）
-                </label>
-                <Input
-                  value={newTeamDesc}
-                  onChange={(e) => setNewTeamDesc(e.target.value)}
-                  size="lg"
-                  placeholder="一句话说明部门或团队负责的业务范围"
-                />
-              </div>
-
-              {createTeamError && (
-                <p className="text-[12px] text-danger">{createTeamError}</p>
-              )}
-            </div>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <Button
-                variant="soft"
-                color="secondary"
-                size="sm"
-                pill={false}
-                onClick={() => setCreateTeamOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="solid"
-                color="primary"
-                size="sm"
-                pill={false}
-                onClick={() => void handleSubmitCreateTeam()}
-              >
-                Create
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ===================== 弹窗：加入团队 ===================== */}
-      {joinTeamOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4"
-          onClick={() => setJoinTeamOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="join-team-title"
-            style={{
-              backgroundColor: 'var(--se-card-bg)',
-              borderColor: 'var(--se-divider)',
-              boxShadow: 'var(--se-popover-shadow)',
-            }}
-            className="w-full max-w-[400px] rounded-[16px] border p-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h2 id="join-team-title" className="text-[15px] font-semibold text-primary">
-                加入团队
-              </h2>
-              <button
-                type="button"
-                aria-label="关闭"
-                onClick={() => setJoinTeamOpen(false)}
-                className="flex size-7 items-center justify-center rounded-md text-secondary hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
-              >
-                <CloseBold className="size-[13px]" />
-              </button>
-            </div>
-
-            <p className="mt-1.5 text-[12.5px] text-tertiary">
-              输入队长分享的邀请码即可加入团队，默认可见该团队的通用资料。
-            </p>
-
-            <div className="mt-4 space-y-2.5">
-              <Input
-                ref={joinCodeInputRef}
-                value={joinCodeDraft}
-                onChange={(e) => {
-                  setJoinCodeDraft(e.target.value);
-                  setJoinError('');
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    void handleSubmitJoinTeam();
-                  }
-                }}
-                size="lg"
-                placeholder="输入团队邀请码，例如 SE-XXXX-2026"
-              />
-
-              {joinError && <p className="text-[12px] text-danger">{joinError}</p>}
-            </div>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <Button
-                variant="soft"
-                color="secondary"
-                size="sm"
-                pill={false}
-                onClick={() => setJoinTeamOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="solid"
-                color="primary"
-                size="sm"
-                pill={false}
-                onClick={() => void handleSubmitJoinTeam()}
-              >
-                Join
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ===================== 弹窗：重命名团队 ===================== */}
-      {renameTeamOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4"
-          onClick={() => setRenameTeamOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="rename-team-title"
-            style={{
-              backgroundColor: 'var(--se-card-bg)',
-              borderColor: 'var(--se-divider)',
-              boxShadow: 'var(--se-popover-shadow)',
-            }}
-            className="w-full max-w-[380px] rounded-[16px] border p-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h2 id="rename-team-title" className="text-[15px] font-semibold text-primary">
-                重命名团队
-              </h2>
-              <button
-                type="button"
-                aria-label="关闭"
-                onClick={() => setRenameTeamOpen(false)}
-                className="flex size-7 items-center justify-center rounded-md text-secondary hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
-              >
-                <CloseBold className="size-[13px]" />
-              </button>
-            </div>
-
-            <div className="mt-4">
-              <Input
-                ref={renameTeamInputRef}
-                value={renameTeamDraft}
-                onChange={(e) => setRenameTeamDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    void handleSubmitRenameTeam();
-                  }
-                }}
-                size="lg"
-                placeholder="输入团队名称"
-              />
-            </div>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <Button
-                variant="soft"
-                color="secondary"
-                size="sm"
-                pill={false}
-                onClick={() => setRenameTeamOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="solid"
-                color="primary"
-                size="sm"
-                pill={false}
-                onClick={() => void handleSubmitRenameTeam()}
-              >
-                Save
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ===================== 弹窗：移出成员确认 ===================== */}
       {removingMember && activeTeam && (
@@ -1528,8 +1851,7 @@ export function TeamPage() {
 
             <p className="mt-2 text-[13.5px] leading-[1.6] text-secondary">
               将把 <span className="font-medium text-primary">{removingMember.name}</span> 移出{' '}
-              <span className="font-medium text-primary">{activeTeam.name}</span>
-              ，移出后该成员将不再可见本团队及其项目资料。
+              <span className="font-medium text-primary">{activeTeam.name}</span>。
             </p>
 
             <div className="mt-5 flex justify-end gap-2">
@@ -1560,298 +1882,16 @@ export function TeamPage() {
         </div>
       )}
 
-      {/* ===================== 弹窗：新建项目（含绑定专属群） ===================== */}
-      {createProjectOpen && activeTeam && (
+      {/* ===================== 弹窗：编辑项目 ===================== */}
+      {editingProject && activeTeam && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4"
-          onClick={() => setCreateProjectOpen(false)}
+          onClick={() => setEditingProject(null)}
         >
           <div
             role="dialog"
             aria-modal="true"
-            aria-labelledby="create-project-title"
-            style={{
-              backgroundColor: 'var(--se-card-bg)',
-              borderColor: 'var(--se-divider)',
-              boxShadow: 'var(--se-popover-shadow)',
-            }}
-            className="w-full max-w-[440px] rounded-[16px] border p-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between">
-              <h2 id="create-project-title" className="text-[15px] font-semibold text-primary">
-                新建项目
-              </h2>
-              <button
-                type="button"
-                aria-label="关闭"
-                onClick={() => setCreateProjectOpen(false)}
-                className="flex size-7 items-center justify-center rounded-md text-secondary hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
-              >
-                <CloseBold className="size-[13px]" />
-              </button>
-            </div>
-
-            <div className="mt-4 space-y-3.5">
-              <div>
-                <label className="mb-1 block text-[12px] font-medium text-secondary">
-                  项目名称
-                </label>
-                <Input
-                  ref={newProjectInputRef}
-                  value={newProjectName}
-                  onChange={(e) => {
-                    setNewProjectName(e.target.value);
-                    setCreateProjectError('');
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                      e.preventDefault();
-                      void handleSubmitCreateProject();
-                    }
-                  }}
-                  size="lg"
-                  placeholder="例如：渠道合作"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-[12px] font-medium text-secondary">
-                  项目简介（可选）
-                </label>
-                <Input
-                  value={newProjectDesc}
-                  onChange={(e) => setNewProjectDesc(e.target.value)}
-                  size="lg"
-                  placeholder="说明该项目覆盖的业务与资料范围"
-                />
-              </div>
-
-              <div>
-                <div className="mb-1.5 flex items-baseline justify-between gap-2">
-                  <span className="text-[12px] font-medium text-secondary">
-                    绑定专属外部群（决定可见成员）
-                  </span>
-                  <span className="text-[11px] text-tertiary">跨项目群不可绑定</span>
-                </div>
-
-                <div
-                  style={{ borderColor: 'var(--se-divider)' }}
-                  className="max-h-[190px] overflow-y-auto rounded-[12px] border"
-                >
-                  {dedicatedGroups.length === 0 ? (
-                    <div className="px-3 py-4 text-center text-[12.5px] text-tertiary">
-                      暂无可绑定的单项目外部群
-                    </div>
-                  ) : (
-                    dedicatedGroups.map((g) => {
-                      const boundTo = groupBoundProjectMap.get(g.id);
-                      const disabled = Boolean(boundTo);
-                      const checked = newProjectGroupIds.includes(g.id);
-
-                      return (
-                        <button
-                          key={g.id}
-                          type="button"
-                          disabled={disabled}
-                          onClick={() => toggleGroupInCreateProject(g.id)}
-                          style={{
-                            borderColor: 'var(--se-divider)',
-                            backgroundColor: checked ? 'var(--se-row-active)' : undefined,
-                          }}
-                          className={`flex w-full items-center justify-between gap-2 border-b px-3 py-2.5 text-left last:border-b-0 transition-[background-color] ${
-                            disabled
-                              ? 'cursor-not-allowed opacity-55'
-                              : 'cursor-pointer hover:bg-[var(--se-row-hover)]'
-                          }`}
-                        >
-                          <div className="flex min-w-0 items-center gap-2">
-                            <span
-                              style={{
-                                borderColor: checked
-                                  ? 'var(--color-text)'
-                                  : 'var(--alpha-25)',
-                                backgroundColor: checked
-                                  ? 'var(--color-text)'
-                                  : 'transparent',
-                                color: 'var(--se-canvas-bg)',
-                              }}
-                              className="flex size-4 shrink-0 items-center justify-center rounded-[4px] border"
-                            >
-                              {checked && <Check className="size-[11px]" />}
-                            </span>
-                            <span className="truncate text-[13px] text-primary">
-                              {g.platformLabel} · {g.groupName}
-                            </span>
-                          </div>
-                          <span className="shrink-0 text-[11.5px] text-tertiary">
-                            {boundTo ? `已绑定 · ${boundTo.name}` : `${g.memberCount}人`}
-                          </span>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-
-              {createProjectError && (
-                <p className="text-[12px] text-danger">{createProjectError}</p>
-              )}
-            </div>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <Button
-                variant="soft"
-                color="secondary"
-                size="sm"
-                pill={false}
-                onClick={() => setCreateProjectOpen(false)}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="solid"
-                color="primary"
-                size="sm"
-                pill={false}
-                onClick={() => void handleSubmitCreateProject()}
-              >
-                Create
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ===================== 弹窗：管理项目绑定群聊 ===================== */}
-      {bindingProject && activeTeam && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4"
-          onClick={() => setBindingProject(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="bind-groups-title"
-            style={{
-              backgroundColor: 'var(--se-card-bg)',
-              borderColor: 'var(--se-divider)',
-              boxShadow: 'var(--se-popover-shadow)',
-            }}
-            className="w-full max-w-[440px] rounded-[16px] border p-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h2 id="bind-groups-title" className="truncate text-[15px] font-semibold text-primary">
-                绑定权限群 · {bindingProject.name}
-              </h2>
-              <button
-                type="button"
-                aria-label="关闭"
-                onClick={() => setBindingProject(null)}
-                className="flex size-7 shrink-0 items-center justify-center rounded-md text-secondary hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
-              >
-                <CloseBold className="size-[13px]" />
-              </button>
-            </div>
-
-            <p className="mt-1.5 text-[12.5px] text-tertiary">
-              选择该项目的专属外部群，群内团队成员将自动获得「{bindingProject.name}」的 Space
-              查看权限；跨项目群不具项目效力。
-            </p>
-
-            <div
-              style={{ borderColor: 'var(--se-divider)' }}
-              className="mt-4 max-h-[240px] overflow-y-auto rounded-[12px] border"
-            >
-              {dedicatedGroups.map((g) => {
-                const boundTo = groupBoundProjectMap.get(g.id);
-                const boundToOther = boundTo && boundTo.id !== bindingProject.id;
-                const checked = bindingGroupDraft.includes(g.id);
-                const syncedNames = activeTeam.members
-                  .filter((m) => g.memberUserIds.includes(m.userId))
-                  .map((m) => m.name);
-
-                return (
-                  <button
-                    key={g.id}
-                    type="button"
-                    disabled={Boolean(boundToOther)}
-                    onClick={() => toggleGroupInBindingDraft(g.id)}
-                    style={{
-                      borderColor: 'var(--se-divider)',
-                      backgroundColor: checked ? 'var(--se-row-active)' : undefined,
-                    }}
-                    className={`flex w-full items-center justify-between gap-3 border-b px-3.5 py-3 text-left last:border-b-0 transition-[background-color] ${
-                      boundToOther
-                        ? 'cursor-not-allowed opacity-55'
-                        : 'cursor-pointer hover:bg-[var(--se-row-hover)]'
-                    }`}
-                  >
-                    <div className="flex min-w-0 items-start gap-2.5">
-                      <span
-                        style={{
-                          borderColor: checked ? 'var(--color-text)' : 'var(--alpha-25)',
-                          backgroundColor: checked ? 'var(--color-text)' : 'transparent',
-                          color: 'var(--se-canvas-bg)',
-                        }}
-                        className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[4px] border"
-                      >
-                        {checked && <Check className="size-[11px]" />}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="truncate text-[13px] font-medium text-primary">
-                          {g.platformLabel} · {g.groupName}
-                        </div>
-                        <div className="mt-0.5 truncate text-[11.5px] text-tertiary">
-                          {syncedNames.length > 0
-                            ? `团队成员：${syncedNames.join('、')}`
-                            : '暂无匹配团队成员'}
-                        </div>
-                      </div>
-                    </div>
-                    <span className="shrink-0 text-[11.5px] text-tertiary">
-                      {boundToOther ? `已绑定 · ${boundTo.name}` : `${g.memberCount}人`}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <Button
-                variant="soft"
-                color="secondary"
-                size="sm"
-                pill={false}
-                onClick={() => setBindingProject(null)}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="solid"
-                color="primary"
-                size="sm"
-                pill={false}
-                onClick={() => void handleSubmitBindGroups()}
-              >
-                Save
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ===================== 弹窗：重命名项目 ===================== */}
-      {renamingProject && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4"
-          onClick={() => setRenamingProject(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="rename-project-title"
+            aria-labelledby="edit-project-title"
             style={{
               backgroundColor: 'var(--se-card-bg)',
               borderColor: 'var(--se-divider)',
@@ -1861,33 +1901,63 @@ export function TeamPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h2 id="rename-project-title" className="text-[15px] font-semibold text-primary">
-                重命名项目
+              <h2 id="edit-project-title" className="text-[15px] font-semibold text-primary">
+                编辑项目
               </h2>
               <button
                 type="button"
                 aria-label="关闭"
-                onClick={() => setRenamingProject(null)}
+                onClick={() => setEditingProject(null)}
                 className="flex size-7 items-center justify-center rounded-md text-secondary hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
               >
                 <CloseBold className="size-[13px]" />
               </button>
             </div>
 
-            <div className="mt-4">
-              <Input
-                ref={renameProjectInputRef}
-                value={renameProjectDraft}
-                onChange={(e) => setRenameProjectDraft(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    void handleSubmitRenameProject();
-                  }
-                }}
-                size="lg"
-                placeholder="输入新项目名称"
-              />
+            <div className="mt-4 space-y-3">
+              <div>
+                <label
+                  htmlFor="edit-project-name"
+                  className="mb-1.5 block text-[12px] text-tertiary"
+                >
+                  项目名称
+                </label>
+                <Input
+                  id="edit-project-name"
+                  ref={editProjectInputRef}
+                  value={editProjectName}
+                  onChange={(e) => {
+                    setEditProjectName(e.target.value);
+                    setEditProjectError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      void handleSubmitEditProject();
+                    }
+                  }}
+                  size="lg"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-project-desc"
+                  className="mb-1.5 block text-[12px] text-tertiary"
+                >
+                  项目简介
+                </label>
+                <textarea
+                  id="edit-project-desc"
+                  rows={3}
+                  value={editProjectDesc}
+                  onChange={(e) => setEditProjectDesc(e.target.value)}
+                  style={{ borderColor: 'var(--se-divider)' }}
+                  className="w-full resize-none rounded-[10px] border bg-transparent px-3 py-2 text-[13.5px] leading-[1.6] text-primary outline-none focus:border-[var(--alpha-30)]"
+                />
+              </div>
+
+              {editProjectError && <p className="text-[12px] text-danger">{editProjectError}</p>}
             </div>
 
             <div className="mt-5 flex justify-end gap-2">
@@ -1896,7 +1966,7 @@ export function TeamPage() {
                 color="secondary"
                 size="sm"
                 pill={false}
-                onClick={() => setRenamingProject(null)}
+                onClick={() => setEditingProject(null)}
               >
                 Cancel
               </Button>
@@ -1905,7 +1975,7 @@ export function TeamPage() {
                 color="primary"
                 size="sm"
                 pill={false}
-                onClick={() => void handleSubmitRenameProject()}
+                onClick={() => void handleSubmitEditProject()}
               >
                 Save
               </Button>
@@ -1947,8 +2017,8 @@ export function TeamPage() {
             </div>
 
             <p className="mt-2 text-[13.5px] leading-[1.6] text-secondary">
-              将删除项目 <span className="font-medium text-primary">{deletingProject.name}</span>{' '}
-              并解除其与外部群和 Space 条目的关联，不会删除资料文件本身。
+              将删除项目 <span className="font-medium text-primary">{deletingProject.name}</span>
+              ，对应资料的项目范围标签也会同步移除。
             </p>
 
             <div className="mt-5 flex justify-end gap-2">
@@ -1967,9 +2037,9 @@ export function TeamPage() {
                 size="sm"
                 pill={false}
                 onClick={() => {
-                  const targetId = deletingProject.id;
+                  const targetProjectId = deletingProject.id;
                   setDeletingProject(null);
-                  void deleteProject(activeTeam.id, targetId);
+                  void deleteProject(activeTeam.id, targetProjectId);
                 }}
               >
                 Delete
@@ -1978,6 +2048,350 @@ export function TeamPage() {
           </div>
         </div>
       )}
+
+      {/* ===================== 弹窗：方式 1 渠道与数据来源接入槽位 ===================== */}
+      {groupConnector && activeTeam && (() => {
+        const isPrimary =
+          groupConnector.mode === 'create_primary' || groupConnector.mode === 'edit_primary';
+        const isEditMode =
+          groupConnector.mode === 'edit_primary' || groupConnector.mode === 'edit_data_source';
+        const activePrimaryId = isEditMode
+          ? selectedProject?.boundGroupIds[0]
+          : primaryGroupDraft?.id;
+        const activeSourceGroupRefSet = new Set(
+          (isEditMode ? (selectedProject?.dataSources ?? []) : dataSourceDrafts)
+            .filter((item) => item.kind === 'group_chat' && item.externalRefId)
+            .map((item) => item.externalRefId as string),
+        );
+
+        const activeChannel =
+          groupConnector.sourceKind === 'group_chat' && groupConnector.platform
+            ? GROUP_CONNECTOR_CHANNELS.find((c) => c.platform === groupConnector.platform) ?? null
+            : null;
+
+        const platformGroups = activeChannel
+          ? activeTeam.externalGroups.filter((g) => {
+              if (g.platform !== activeChannel.platform) return false;
+              if (isPrimary) return !g.isMultiProject;
+              return g.id !== activePrimaryId;
+            })
+          : [];
+
+        const canStepBack =
+          Boolean(activeChannel) || (!isPrimary && groupConnector.sourceKind !== null);
+
+        const handleConnectorBack = () => {
+          setCustomGroupNameDraft('');
+          if (activeChannel) {
+            setGroupConnector({ ...groupConnector, platform: null });
+          } else if (!isPrimary && groupConnector.sourceKind !== null) {
+            setGroupConnector({ ...groupConnector, sourceKind: null, platform: null, provider: '' });
+          }
+        };
+
+        const modalTitle = activeChannel
+          ? activeChannel.label
+          : groupConnector.sourceKind === 'document'
+            ? '文档来源'
+            : groupConnector.sourceKind === 'meeting'
+              ? '会议来源'
+              : groupConnector.sourceKind === 'group_chat'
+                ? isPrimary
+                  ? '关联群聊'
+                  : '群聊来源'
+                : '数据来源';
+
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4"
+            onClick={() => setGroupConnector(null)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="group-connector-title"
+              style={{
+                backgroundColor: 'var(--se-card-bg)',
+                borderColor: 'var(--se-divider)',
+                boxShadow: 'var(--se-popover-shadow)',
+              }}
+              className="w-full max-w-[380px] rounded-[16px] border p-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* 顶栏 */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  {canStepBack && (
+                    <button
+                      type="button"
+                      aria-label="返回上一步"
+                      onClick={handleConnectorBack}
+                      className="-ml-1 flex size-7 shrink-0 items-center justify-center rounded-md text-secondary hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                    >
+                      <ChevronLeft className="size-[15px]" />
+                    </button>
+                  )}
+                  <h2
+                    id="group-connector-title"
+                    className="truncate text-[15px] font-semibold text-primary"
+                  >
+                    {modalTitle}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  aria-label="关闭"
+                  onClick={() => setGroupConnector(null)}
+                  className="flex size-7 shrink-0 items-center justify-center rounded-md text-secondary hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                >
+                  <CloseBold className="size-[13px]" />
+                </button>
+              </div>
+
+              {groupConnector.sourceKind === null ? (
+                /* 数据来源类型选择：群聊 / 文档 / 会议（后续随 Bot 与后端接入扩展） */
+                <div className="mt-3 space-y-1.5">
+                  {DATA_SOURCE_KIND_META.map((item) => (
+                    <button
+                      key={item.kind}
+                      type="button"
+                      onClick={() => {
+                        setCustomGroupNameDraft('');
+                        const defaultProvider =
+                          item.kind === 'group_chat'
+                            ? ''
+                            : PLACEHOLDER_SOURCE_PROVIDERS[item.kind][0].provider;
+                        setGroupConnector({
+                          ...groupConnector,
+                          sourceKind: item.kind,
+                          platform: null,
+                          provider: defaultProvider,
+                        });
+                      }}
+                      style={{ borderColor: 'var(--se-divider)' }}
+                      className="flex w-full items-center justify-between gap-3 rounded-[12px] border px-3.5 py-3 text-left transition-[background-color] hover:bg-[var(--se-row-hover)] cursor-pointer"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <DataSourceIcon
+                          kind={item.kind}
+                          className="size-[16px] shrink-0 text-secondary"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-[13.5px] font-medium text-primary">{item.label}</div>
+                          <div className="mt-0.5 text-[12px] text-tertiary">{item.subtitle}</div>
+                        </div>
+                      </div>
+                      <ChevronRight className="size-[15px] shrink-0 text-tertiary" />
+                    </button>
+                  ))}
+                </div>
+              ) : groupConnector.sourceKind === 'document' ||
+                groupConnector.sourceKind === 'meeting' ? (
+                /* 文档 / 会议预留接入占位槽位 */
+                (() => {
+                  const providers = PLACEHOLDER_SOURCE_PROVIDERS[groupConnector.sourceKind];
+                  const activeProvider = groupConnector.provider || providers[0].provider;
+                  const isDoc = groupConnector.sourceKind === 'document';
+                  return (
+                    <div className="mt-3 space-y-3">
+                      <div
+                        style={{ borderColor: 'var(--se-divider)' }}
+                        className="rounded-[10px] border border-dashed px-3 py-2 text-[12px] leading-[1.55] text-tertiary"
+                      >
+                        预留接口：后续与后端及 Bot 外部接入流程联调，当前可先添加占位来源。
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {providers.map((p) => {
+                          const active = activeProvider === p.provider;
+                          return (
+                            <button
+                              key={p.provider}
+                              type="button"
+                              onClick={() =>
+                                setGroupConnector({ ...groupConnector, provider: p.provider })
+                              }
+                              style={{
+                                borderColor: active ? 'var(--alpha-30)' : 'var(--se-divider)',
+                                backgroundColor: active ? 'var(--se-row-active)' : undefined,
+                              }}
+                              className="rounded-lg border px-2.5 py-1 text-[12px] text-primary transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+                            >
+                              {p.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <div className="min-w-0 flex-1">
+                          <Input
+                            size="md"
+                            value={customGroupNameDraft}
+                            onChange={(e) => setCustomGroupNameDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                                e.preventDefault();
+                                handleConfirmPlaceholderSource();
+                              }
+                            }}
+                            placeholder={isDoc ? '输入文档库 / 文件夹名称' : '输入会议系列 / 渠道名称'}
+                          />
+                        </div>
+                        <Button
+                          variant="solid"
+                          color="primary"
+                          size="sm"
+                          pill={false}
+                          disabled={!customGroupNameDraft.trim()}
+                          onClick={handleConfirmPlaceholderSource}
+                        >
+                          确认
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : !activeChannel ? (
+                /* 群聊渠道选择（跨软件 / 非跨软件扩展入口） */
+                <div className="mt-3 space-y-1.5">
+                  {GROUP_CONNECTOR_CHANNELS.map((ch) => (
+                    <button
+                      key={ch.platform}
+                      type="button"
+                      onClick={() => {
+                        setCustomGroupNameDraft('');
+                        setGroupConnector({ ...groupConnector, platform: ch.platform });
+                      }}
+                      style={{ borderColor: 'var(--se-divider)' }}
+                      className="flex w-full items-center justify-between gap-3 rounded-[12px] border px-3.5 py-3 text-left transition-[background-color] hover:bg-[var(--se-row-hover)] cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-medium text-primary">{ch.label}</div>
+                        <div className="mt-0.5 text-[12px] text-tertiary">{ch.subtitle}</div>
+                      </div>
+                      <ChevronRight className="size-[15px] shrink-0 text-tertiary" />
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                /* 群聊渠道独立接入流程预留槽位 */
+                <div className="mt-3 space-y-3">
+                  <div
+                    style={{ borderColor: 'var(--se-divider)' }}
+                    className="rounded-[10px] border border-dashed px-3 py-2 text-[12px] leading-[1.55] text-tertiary"
+                  >
+                    {activeChannel.slotHint}
+                  </div>
+
+                  {activeChannel.platform !== 'internal' && (
+                    <div
+                      style={{ borderColor: 'var(--se-divider)' }}
+                      className="h-[188px] overflow-y-auto overscroll-contain rounded-[12px] border"
+                    >
+                      {platformGroups.length === 0 ? (
+                        <div className="flex h-full items-center justify-center px-4 text-center text-[12.5px] text-tertiary">
+                          当前暂无已同步的{activeChannel.platformLabel}群，可在下方模拟接入新群
+                        </div>
+                      ) : (
+                        platformGroups.map((g) => {
+                          const boundTo = isPrimary ? groupBoundProjectMap.get(g.id) : undefined;
+                          const boundToOther =
+                            boundTo && (!isEditMode || boundTo.id !== selectedProject?.id)
+                              ? boundTo
+                              : undefined;
+                          const alreadyAdded = !isPrimary && activeSourceGroupRefSet.has(g.id);
+                          const isCurrentPrimary = isPrimary && activePrimaryId === g.id;
+                          const disabled = Boolean(boundToOther) || alreadyAdded;
+
+                          return (
+                            <button
+                              key={g.id}
+                              type="button"
+                              disabled={disabled}
+                              onClick={() =>
+                                void handleSelectConnectedGroup({
+                                  id: g.id,
+                                  platform: g.platform,
+                                  platformLabel: g.platformLabel,
+                                  groupName: g.groupName,
+                                  memberCount: g.memberCount,
+                                  isMultiProject: g.isMultiProject,
+                                })
+                              }
+                              style={{
+                                borderColor: 'var(--se-divider)',
+                                backgroundColor: isCurrentPrimary
+                                  ? 'var(--se-row-active)'
+                                  : undefined,
+                              }}
+                              className={`flex w-full items-center justify-between gap-2 border-b px-3 py-2.5 text-left last:border-b-0 transition-[background-color] ${
+                                disabled
+                                  ? 'cursor-not-allowed opacity-55'
+                                  : 'cursor-pointer hover:bg-[var(--se-row-hover)]'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate text-[13px] text-primary">
+                                  {g.groupName}
+                                </div>
+                                {g.isMultiProject && (
+                                  <div className="text-[11px] text-tertiary">跨项目群</div>
+                                )}
+                              </div>
+                              <span className="shrink-0 text-[11.5px] text-tertiary">
+                                {boundToOther
+                                  ? `已绑定 · ${boundToOther.name}`
+                                  : alreadyAdded
+                                    ? '已添加'
+                                    : isCurrentPrimary
+                                      ? '当前已选'
+                                      : `${g.memberCount}人`}
+                              </span>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+
+                  {/* 预留模拟回调输入：支持直接填入任意外部/内部新群名 */}
+                  <div className="flex items-center gap-2">
+                    <div className="min-w-0 flex-1">
+                      <Input
+                        size="md"
+                        value={customGroupNameDraft}
+                        onChange={(e) => setCustomGroupNameDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                            e.preventDefault();
+                            handleConfirmCustomGroup();
+                          }
+                        }}
+                        placeholder={
+                          activeChannel.platform === 'internal'
+                            ? '输入群聊名称'
+                            : `或输入新授权的${activeChannel.platformLabel}群名`
+                        }
+                      />
+                    </div>
+                    <Button
+                      variant="solid"
+                      color="primary"
+                      size="sm"
+                      pill={false}
+                      disabled={!customGroupNameDraft.trim()}
+                      onClick={handleConfirmCustomGroup}
+                    >
+                      确认
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

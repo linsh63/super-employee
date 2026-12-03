@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { Avatar } from '@openai/apps-sdk-ui/components/Avatar';
 import { Badge } from '@openai/apps-sdk-ui/components/Badge';
 import { Button } from '@openai/apps-sdk-ui/components/Button';
@@ -8,7 +8,6 @@ import {
   Check,
   ChevronDown,
   ChevronLeft,
-  ChevronUpDown,
   CloseBold,
   ComposeEditSquare,
   DotsHorizontal,
@@ -19,7 +18,6 @@ import {
   Folder,
   Globe,
   Grid,
-  Group,
   Plus,
   Search,
   Stack,
@@ -33,6 +31,7 @@ import { Markdown } from '@openai/apps-sdk-ui/components/Markdown';
 import { Menu } from '@openai/apps-sdk-ui/components/Menu';
 import { Popover } from '@openai/apps-sdk-ui/components/Popover';
 import { ShimmerText } from '@openai/apps-sdk-ui/components/ShimmerText';
+import { TeamSwitcherMenu } from '@/components/team/TeamSwitcherMenu';
 import { WysiwygDocEditor } from '@/features/space/WysiwygDocEditor';
 import { services } from '@/services/registry';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -203,7 +202,6 @@ function locateAndHighlightReadonlyText(
 }
 
 export function SpacePage() {
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const currentUser = useAuthStore((s) => s.currentUser);
   const teams = useTeamStore((s) => s.teams);
@@ -870,7 +868,7 @@ export function SpacePage() {
       }}
       className="relative flex h-full shrink-0 flex-col border-r select-none"
     >
-      {/* 抬头行：Space + 右侧团队切换图标（与 Chat 搜索图标同构） */}
+      {/* 抬头行：Space + 右侧团队切换与管理菜单（与 Team 保持一致） */}
       <div className="flex h-12 shrink-0 items-center justify-between px-4">
         <span
           style={{ color: 'var(--se-sidebar-title)' }}
@@ -879,64 +877,12 @@ export function SpacePage() {
           Space
         </span>
 
-        {activeTeam && (
-          <Menu>
-            <Menu.Trigger>
-              <Button
-                variant="ghost"
-                color="secondary"
-                size="sm"
-                uniform
-                pill={false}
-                aria-label="切换团队空间"
-                title={`切换团队（当前：${activeTeam.name}）`}
-                className="-mr-1 rounded-lg text-secondary hover:text-primary"
-              >
-                <ChevronUpDown className="size-[16px]" />
-              </Button>
-            </Menu.Trigger>
-            <Menu.Content
-              side="bottom"
-              align="end"
-              sideOffset={6}
-              width={176}
-              minWidth={176}
-            >
-              {teams.map((t) => {
-                const isSelected = t.id === activeTeam.id;
-                return (
-                  <Menu.Item
-                    key={t.id}
-                    onSelect={() => {
-                      clearLocateTarget();
-                      selectTeam(t.id);
-                      closeMobileDrawer();
-                    }}
-                  >
-                    <div className="flex w-full items-center justify-between gap-2">
-                      <span className="truncate text-[13px]">{t.name}</span>
-                      {isSelected && <Check className="size-3.5 shrink-0 text-primary" />}
-                    </div>
-                  </Menu.Item>
-                );
-              })}
-
-              <Menu.Separator />
-
-              <Menu.Item
-                onSelect={() => {
-                  closeMobileDrawer();
-                  navigate('/team');
-                }}
-              >
-                <div className="flex items-center gap-2 text-[13px]">
-                  <Group className="size-4 text-secondary" />
-                  <span>团队与项目</span>
-                </div>
-              </Menu.Item>
-            </Menu.Content>
-          </Menu>
-        )}
+        <TeamSwitcherMenu
+          onSelectTeam={() => {
+            clearLocateTarget();
+            closeMobileDrawer();
+          }}
+        />
       </div>
 
       {/* 主导航：All */}

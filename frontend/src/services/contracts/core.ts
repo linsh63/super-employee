@@ -7,6 +7,7 @@ import type {
   GroupChat,
   MeetingItem,
   PendingDecision,
+  ProjectDataSource,
   ProjectSpace,
   SpaceItem,
   SpaceTagGroups,
@@ -62,6 +63,14 @@ export interface IMeetingService {
   listMeetings(userId: string): Promise<MeetingItem[]>;
 }
 
+export interface NewExternalGroupInput {
+  id: string;
+  platform: 'feishu' | 'wechat' | 'qq' | 'internal';
+  platformLabel: string;
+  groupName: string;
+  isMultiProject: boolean;
+}
+
 export interface ITeamService {
   listTeams(userId: string): Promise<TeamWorkspace[]>;
   createTeam(params: {
@@ -79,10 +88,32 @@ export interface ITeamService {
   removeMember(teamId: string, targetUserId: string): Promise<void>;
   createProject(
     teamId: string,
-    params: { name: string; description?: string; boundGroupIds: string[] },
+    params: {
+      name: string;
+      description?: string;
+      boundGroupIds: string[];
+      dataSources?: ProjectDataSource[];
+      newExternalGroups?: NewExternalGroupInput[];
+    },
   ): Promise<TeamProject>;
   renameProject(teamId: string, projectId: string, name: string): Promise<void>;
-  updateProjectGroups(teamId: string, projectId: string, boundGroupIds: string[]): Promise<void>;
+  updateProject(
+    teamId: string,
+    projectId: string,
+    params: { name: string; description?: string },
+  ): Promise<void>;
+  updateProjectGroups(
+    teamId: string,
+    projectId: string,
+    boundGroupIds: string[],
+    newExternalGroups?: NewExternalGroupInput[],
+  ): Promise<void>;
+  updateProjectDataSources(
+    teamId: string,
+    projectId: string,
+    dataSources: ProjectDataSource[],
+    newExternalGroups?: NewExternalGroupInput[],
+  ): Promise<void>;
   deleteProject(teamId: string, projectId: string): Promise<void>;
 }
 

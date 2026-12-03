@@ -282,16 +282,21 @@ export interface AsyncTaskRecord {
 
 /** 团队与项目权限管理模型（Team -> Project -> 绑定外部群聊） */
 export type TeamRole = 'owner' | 'admin' | 'member';
-export type ExternalGroupPlatform = 'feishu' | 'wechat' | 'qq';
+export type ExternalGroupPlatform = 'feishu' | 'wechat' | 'qq' | 'internal';
 
 export interface TeamMember {
   userId: string;
   name: string;
   title: string;
+  gender?: 'male' | 'female';
   avatarText: string;
   avatarColor: 'primary' | 'secondary' | 'success' | 'info' | 'discovery' | 'danger';
   role: TeamRole;
   joinedAt: string;
+  phone?: string;
+  email?: string;
+  feishuId?: string;
+  wechatId?: string;
 }
 
 export interface ExternalGroupBinding {
@@ -306,13 +311,29 @@ export interface ExternalGroupBinding {
   isMultiProject: boolean;
 }
 
+/** 项目多源数据接入类型（后续与 Bot 及后端外部接入流程联调扩展） */
+export type ProjectDataSourceKind = 'group_chat' | 'document' | 'meeting';
+
+export interface ProjectDataSource {
+  id: string;
+  kind: ProjectDataSourceKind;
+  /** 来源渠道标识，如 feishu / wechat / feishu_doc / feishu_minutes / tencent_meeting / internal */
+  provider: string;
+  providerLabel: string;
+  name: string;
+  /** 关联外部资源 ID（如群聊 ID、文档库 ID、会议通道 ID，待后端联调） */
+  externalRefId?: string;
+}
+
 export interface TeamProject {
   id: string;
   teamId: string;
   name: string;
   description?: string;
-  /** 绑定的专属外部群聊 ID（仅允许绑定 isMultiProject === false 的单项目群） */
+  /** 1 对 1 主权限群 ID（必填，决定项目成员可见范围，单个项目严格绑定一个主群） */
   boundGroupIds: string[];
+  /** 可选多源数据来源（群聊 / 文档 / 会议，待与 Bot 及后端外部接入联调） */
+  dataSources?: ProjectDataSource[];
   createdAt: string;
 }
 

@@ -41,7 +41,11 @@ function cloneTeam(team: TeamWorkspace): TeamWorkspace {
   return {
     ...team,
     members: team.members.map((m) => ({ ...m })),
-    projects: team.projects.map((p) => ({ ...p, boundGroupIds: [...p.boundGroupIds] })),
+    projects: team.projects.map((p) => ({
+      ...p,
+      boundGroupIds: [...p.boundGroupIds],
+      dataSources: (p.dataSources ?? []).map((ds) => ({ ...ds })),
+    })),
     externalGroups: team.externalGroups.map((g) => ({
       ...g,
       memberUserIds: [...g.memberUserIds],
@@ -88,6 +92,28 @@ function userAvatarColor(user: UserProfile): SpaceItem['authorAvatarColor'] {
   if (user.avatarTone === 'terracotta') return 'danger';
   if (user.avatarTone === 'slate') return 'secondary';
   return 'primary';
+}
+
+function userContactInfo(userId: string) {
+  for (const team of SEED_TEAMS) {
+    const matched = team.members.find((m) => m.userId === userId);
+    if (matched) {
+      return {
+        gender: matched.gender,
+        phone: matched.phone,
+        email: matched.email,
+        feishuId: matched.feishuId,
+        wechatId: matched.wechatId,
+      };
+    }
+  }
+  return {
+    gender: 'male' as const,
+    phone: '138-0000-0000',
+    email: `${userId}@superemployee.cn`,
+    feishuId: `ou_${userId.slice(-8)}`,
+    wechatId: `wxid_${userId.slice(-6)}`,
+  };
 }
 
 function findUserOrFallback(userId?: string | null): UserProfile {
@@ -177,6 +203,7 @@ export const coreMockService: ICoreServices = {
             avatarColor: userAvatarColor(user),
             role: 'owner',
             joinedAt: todayDateLabel(),
+            ...userContactInfo(user.id),
           },
         ],
         projects: [],
@@ -225,6 +252,7 @@ export const coreMockService: ICoreServices = {
         avatarColor: userAvatarColor(user),
         role: 'member' as const,
         joinedAt: todayDateLabel(),
+        ...userContactInfo(user.id),
       };
       mockTeams = mockTeams.map((t) =>
         t.id === target.id ? { ...t, members: [...t.members, nextMember] } : t,
@@ -261,7 +289,10 @@ export const coreMockService: ICoreServices = {
         };
       });
     },
-    async createProject(teamId, { name, description, boundGroupIds }) {
+    async createProject(
+      teamId,
+      { name, description, boundGroupIds, dataSources = [], newExternalGroups = [] },
+    ) {
       const trimmed = name.trim();
       if (!trimmed) {
         throw new Error('请输入项目名称');
@@ -273,24 +304,54 @@ export const coreMockService: ICoreServices = {
       if (team.projects.some((p) => p.name === trimmed)) {
         throw new Error('团队内已存在同名项目');
       }
-      const allowedGroupIds = new Set(
-        team.externalGroups.filter((g) => !g.isMultiProject).map((g) => g.id),
+
+      const existingGroupIds = new Set(team.externalGroups.map((g) => g.id));
+      const addedGroups = newExternalGroups
+        .filter((g) => !existingGroupIds.has(g.id))
+        .map((g) => ({
+          ...g,
+          memberCount: team.members.length,
+          memberUserIds: team.members.map((m) => m.userId),
+        }));
+      const allGroups = [...team.externalGroups, ...addedGroups];
+
+      const allowedPrimaryIds = new Set(
+        allGroups.filter((g) => !g.isMultiProject).map((g) => g.id),
       );
-      const validBoundIds = Array.from(
-        new Set(boundGroupIds.filter((gid) => allowedGroupIds.has(gid))),
-      );
+      const validPrimaryIds = Array.from(
+        new Set(boundGroupIds.filter((gid) => allowedPrimaryIds.has(gid))),
+      ).slice(0, 1);
+      if (validPrimaryIds.length === 0) {
+        throw new Error('请关联一个 1 对 1 的项目主群聊');
+      }
+
+      const validDataSources = dataSources
+        .filter((ds) => !(ds.kind === 'group_chat' && ds.externalRefId && validPrimaryIds.includes(ds.externalRefId)))
+        .map((ds) => ({ ...ds }));
+
       const created: TeamProject = {
         id: `proj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
         teamId,
         name: trimmed,
         description: description?.trim() || undefined,
-        boundGroupIds: validBoundIds,
+        boundGroupIds: validPrimaryIds,
+        dataSources: validDataSources,
         createdAt: todayDateLabel(),
       };
       mockTeams = mockTeams.map((t) =>
-        t.id === teamId ? { ...t, projects: [...t.projects, created] } : t,
+        t.id === teamId
+          ? {
+              ...t,
+              externalGroups: allGroups,
+              projects: [...t.projects, created],
+            }
+          : t,
       );
-      return { ...created, boundGroupIds: [...created.boundGroupIds] };
+      return {
+        ...created,
+        boundGroupIds: [...created.boundGroupIds],
+        dataSources: (created.dataSources ?? []).map((ds) => ({ ...ds })),
+      };
     },
     async renameProject(teamId, projectId, name) {
       const trimmed = name.trim();
@@ -318,21 +379,116 @@ export const coreMockService: ICoreServices = {
           : item,
       );
     },
-    async updateProjectGroups(teamId, projectId, boundGroupIds) {
+    async updateProject(teamId, projectId, { name, description }) {
+      const trimmed = name.trim();
+      if (!trimmed) {
+        throw new Error('请输入项目名称');
+      }
       const team = mockTeams.find((t) => t.id === teamId);
-      if (!team) return;
-      const allowedGroupIds = new Set(
-        team.externalGroups.filter((g) => !g.isMultiProject).map((g) => g.id),
-      );
-      const validBoundIds = Array.from(
-        new Set(boundGroupIds.filter((gid) => allowedGroupIds.has(gid))),
-      );
+      const target = team?.projects.find((p) => p.id === projectId);
+      if (!team || !target) {
+        throw new Error('项目不存在');
+      }
+      if (team.projects.some((p) => p.id !== projectId && p.name === trimmed)) {
+        throw new Error('团队内已存在同名项目');
+      }
+      const oldName = target.name;
+      const nextDesc = description?.trim() || undefined;
       mockTeams = mockTeams.map((t) =>
         t.id === teamId
           ? {
               ...t,
               projects: t.projects.map((p) =>
-                p.id === projectId ? { ...p, boundGroupIds: validBoundIds } : p,
+                p.id === projectId ? { ...p, name: trimmed, description: nextDesc } : p,
+              ),
+            }
+          : t,
+      );
+      if (oldName !== trimmed) {
+        mockSpaceItems = mockSpaceItems.map((item) =>
+          item.teamId === teamId && item.tags.includes(oldName)
+            ? {
+                ...item,
+                tags: Array.from(
+                  new Set(item.tags.map((tag) => (tag === oldName ? trimmed : tag))),
+                ),
+              }
+            : item,
+        );
+      }
+    },
+    async updateProjectGroups(teamId, projectId, boundGroupIds, newExternalGroups = []) {
+      const team = mockTeams.find((t) => t.id === teamId);
+      if (!team) return;
+      const existingGroupIds = new Set(team.externalGroups.map((g) => g.id));
+      const addedGroups = newExternalGroups
+        .filter((g) => !existingGroupIds.has(g.id))
+        .map((g) => ({
+          ...g,
+          memberCount: team.members.length,
+          memberUserIds: team.members.map((m) => m.userId),
+        }));
+      const allGroups = [...team.externalGroups, ...addedGroups];
+      const allowedGroupIds = new Set(
+        allGroups.filter((g) => !g.isMultiProject).map((g) => g.id),
+      );
+      const validBoundIds = Array.from(
+        new Set(boundGroupIds.filter((gid) => allowedGroupIds.has(gid))),
+      ).slice(0, 1);
+      if (validBoundIds.length === 0) return;
+
+      mockTeams = mockTeams.map((t) =>
+        t.id === teamId
+          ? {
+              ...t,
+              externalGroups: allGroups,
+              projects: t.projects.map((p) =>
+                p.id === projectId
+                  ? {
+                      ...p,
+                      boundGroupIds: validBoundIds,
+                      dataSources: (p.dataSources ?? []).filter(
+                        (ds) =>
+                          !(
+                            ds.kind === 'group_chat' &&
+                            ds.externalRefId &&
+                            validBoundIds.includes(ds.externalRefId)
+                          ),
+                      ),
+                    }
+                  : p,
+              ),
+            }
+          : t,
+      );
+    },
+    async updateProjectDataSources(teamId, projectId, dataSources, newExternalGroups = []) {
+      const team = mockTeams.find((t) => t.id === teamId);
+      const project = team?.projects.find((p) => p.id === projectId);
+      if (!team || !project) return;
+      const existingGroupIds = new Set(team.externalGroups.map((g) => g.id));
+      const addedGroups = newExternalGroups
+        .filter((g) => !existingGroupIds.has(g.id))
+        .map((g) => ({
+          ...g,
+          memberCount: team.members.length,
+          memberUserIds: team.members.map((m) => m.userId),
+        }));
+      const allGroups = [...team.externalGroups, ...addedGroups];
+      const primarySet = new Set(project.boundGroupIds);
+      const validSources = dataSources
+        .filter(
+          (ds) => !(ds.kind === 'group_chat' && ds.externalRefId && primarySet.has(ds.externalRefId)),
+        )
+        .map((ds) => ({ ...ds }));
+
+      mockTeams = mockTeams.map((t) =>
+        t.id === teamId
+          ? {
+              ...t,
+              externalGroups: allGroups,
+              projects: t.projects.map((p) =>
+                p.id === projectId ? { ...p, dataSources: validSources } : p,
               ),
             }
           : t,

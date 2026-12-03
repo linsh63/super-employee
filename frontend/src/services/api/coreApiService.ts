@@ -3,6 +3,7 @@ import { apiRequest, clearStoredAuth, setStoredAuth } from '@/services/api/httpC
 import type {
   AiMessage,
   AuthSession,
+  ProjectDataSource,
   SpaceItem,
   SpaceTagGroups,
   SpaceTagScope,
@@ -92,10 +93,15 @@ export const coreApiService: ICoreServices = {
         },
       );
     },
-    async createProject(teamId: string, { name, description, boundGroupIds }) {
+    async createProject(teamId: string, { name, description, boundGroupIds, dataSources }) {
       return apiRequest<TeamProject>(`/teams/${encodeURIComponent(teamId)}/projects`, {
         method: 'POST',
-        body: JSON.stringify({ name, description, bound_group_ids: boundGroupIds }),
+        body: JSON.stringify({
+          name,
+          description,
+          bound_group_ids: boundGroupIds,
+          data_sources: dataSources ?? [],
+        }),
       });
     },
     async renameProject(teamId: string, projectId: string, name: string) {
@@ -107,12 +113,38 @@ export const coreApiService: ICoreServices = {
         },
       );
     },
+    async updateProject(
+      teamId: string,
+      projectId: string,
+      { name, description }: { name: string; description?: string },
+    ) {
+      await apiRequest(
+        `/teams/${encodeURIComponent(teamId)}/projects/${encodeURIComponent(projectId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({ name, description }),
+        },
+      );
+    },
     async updateProjectGroups(teamId: string, projectId: string, boundGroupIds: string[]) {
       await apiRequest(
         `/teams/${encodeURIComponent(teamId)}/projects/${encodeURIComponent(projectId)}/groups`,
         {
           method: 'PUT',
           body: JSON.stringify({ bound_group_ids: boundGroupIds }),
+        },
+      );
+    },
+    async updateProjectDataSources(
+      teamId: string,
+      projectId: string,
+      dataSources: ProjectDataSource[],
+    ) {
+      await apiRequest(
+        `/teams/${encodeURIComponent(teamId)}/projects/${encodeURIComponent(projectId)}/data-sources`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ data_sources: dataSources }),
         },
       );
     },
