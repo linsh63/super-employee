@@ -1,11 +1,85 @@
 import type { IChatService } from '@/services/contracts/core';
-import type { AiMessage, EvidenceCitation, SpaceItem } from '@/types/domain';
-import { ApiError, apiRequest } from '@/services/api/httpClient';
+import type { AiMessage, AnswerPartRole, ChatStreamUpdate, EvidenceCitation, SpaceItem } from '@/types/domain';
+import { ApiError, apiRequest, apiResponse } from '@/services/api/httpClient';
 import { toMessage, type HarnessAnswer } from '@/services/api/chatMessage';
 
 type ChatReply = Omit<HarnessAnswer, 'conversation_id'> & { elapsed_ms: number | null };
 type ChatTurn = { question: string; created_at: number; reply: ChatReply };
 type Session = { id: string; title: string; updated_at: number; turns: ChatTurn[] };
+type WireCitation = HarnessAnswer['citations'][number];
+type ChatFrame = Exclude<ChatStreamUpdate, { type: 'part' }>
+  | { type: 'part'; text: string; citation_ids: string[]; citations: WireCitation[];
+      presentation_role?: AnswerPartRole; finalized?: boolean }
+  | { type: 'done'; answer: ChatReply } | { type: 'error'; code: string };
+
+function displayCitation(reference: WireCitation): EvidenceCitation | null {
+  const { display } = reference;
+  if (!display) return null;
+  return {
+    id: reference.id, targetId: reference.source_id,
+    targetType: display.kind === 'group_chat' ? 'group_message' : display.kind,
+    sourceTitle: display.title, projectName: display.project_name ?? undefined,
+    snippet: reference.snippet ?? '',
+  };
+}
+
+function readChatStream(body: ReadableStream<Uint8Array>, onUpdate?: (update: ChatStreamUpdate) => void) {
+  return new Promise<ChatReply>((resolve, reject) => {
+    void consumeChatStream(body, resolve, onUpdate).catch(reject);
+  });
+}
+
+async function consumeChatStream(
+  body: ReadableStream<Uint8Array>, onAnswer: (reply: ChatReply) => void,
+  onUpdate?: (update: ChatStreamUpdate) => void,
+) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let answered = false;
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) {
+        if (!answered) throw new Error('回答连接提前结束');
+        return;
+      }
+      buffer += decoder.decode(value, { stream: true });
+      let newline = buffer.indexOf('\n');
+      while (newline >= 0) {
+        const line = buffer.slice(0, newline);
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf('\n');
+        if (!line.startsWith('data:')) continue;
+        const frame = JSON.parse(line.slice(5)) as ChatFrame;
+        if (frame.type === 'error') throw new Error(frame.code);
+        if (frame.type === 'done') {
+          answered = true;
+          onAnswer(frame.answer);
+          continue;
+        }
+        if (frame.type === 'part') {
+          const citations = frame.citations.flatMap((item) => {
+            const citation = displayCitation(item);
+            return citation ? [citation] : [];
+          });
+          onUpdate?.({
+            type: 'part', text: frame.text, citationIds: frame.citation_ids, citations, role: frame.presentation_role,
+          });
+        } else {
+          onUpdate?.(frame);
+        }
+        if (frame.type === 'summary' || (frame.type === 'part' && frame.finalized)) {
+          // Completed blocks may share one network chunk. Give each block a frame to paint.
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 35));
+        }
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
 
 function timeLabel(seconds: number) {
   return new Date(seconds * 1000).toLocaleTimeString('zh-CN', {
@@ -34,14 +108,12 @@ function sourceLookup() {
 
 async function message(reply: ChatReply, lookup: ReturnType<typeof sourceLookup>, elapsed: number) {
   const refs = await Promise.allSettled(reply.citations.map(async (reference): Promise<EvidenceCitation | null> => {
-    const source = await lookup(reference.source_id);
-    if (!source) return null;
-    return {
-      id: reference.id, targetId: reference.source_id,
-      targetType: source.type === 'group_chat' ? 'group_message' : source.type,
-      sourceTitle: source.title, projectName: source.tags[0],
-      snippet: source.content.trim().slice(0, 240),
-    };
+    let display = reference.display;
+    if (display === undefined) {
+      const source = await lookup(reference.source_id);
+      if (source) display = { title: source.title, kind: source.type, project_name: source.tags[0] ?? null };
+    }
+    return displayCitation({ ...reference, display });
   }));
   const citations = refs.flatMap((ref) => ref.status === 'fulfilled' && ref.value ? [ref.value] : []);
   return toMessage(reply, citations, reply.elapsed_ms ?? elapsed);
@@ -68,13 +140,16 @@ export const chatApi: IChatService = {
   async listOnboardingPrompts() {
     return [];
   },
-  async askQuestion({ teamId, sessionId, content }) {
+  async askQuestion({ teamId, sessionId, content, onUpdate }) {
     if (!teamId) throw new Error('请选择团队');
     const started = performance.now();
-    const response = await apiRequest<ChatReply>('/chat/ask', {
+    const response = await apiResponse('/chat/ask/stream', {
       method: 'POST', body: JSON.stringify({ team_id: teamId, session_id: sessionId, content }),
+      headers: { Accept: 'text/event-stream' },
     });
-    return message(response, sourceLookup(), performance.now() - started);
+    if (!response.body) throw new Error('回答连接不可用');
+    const reply = await readChatStream(response.body, onUpdate);
+    return message(reply, sourceLookup(), performance.now() - started);
   },
   async renameSession(sessionId, title, teamId) {
     if (!teamId) throw new Error('请选择团队');

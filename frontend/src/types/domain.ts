@@ -94,10 +94,39 @@ export interface AiTimelineBlock {
   events: TimelineEventItem[];
 }
 
+export interface ChatProgress {
+  stage: string;
+  status: string;
+  project_count?: number;
+  evidence_count?: number;
+  request_type?: string;
+  needs_clarification?: boolean;
+  source_names?: string[];
+}
+
+export type AnswerPartRole = 'conclusion' | 'point' | 'analysis';
+export interface ChatAnswerPart {
+  text: string;
+  citationIds: string[];
+  role?: AnswerPartRole;
+}
+
+export type ChatStreamUpdate =
+  | ({ type: 'progress' } & ChatProgress)
+  | { type: 'title'; title: string }
+  | { type: 'delta'; text: string }
+  | { type: 'summary'; text: string }
+  | ({ type: 'part'; citations: EvidenceCitation[] } & ChatAnswerPart)
+  | { type: 'reset' };
+
 export interface AiMessage {
   id: string;
+  renderKey?: string;
+  workStartedAt?: number;
+  numberedDraft?: boolean;
   role: 'user' | 'assistant';
   content: string;
+  summary?: string;
   createdAt: string;
   dateGroupLabel?: string;
   originTag?: string;
@@ -105,8 +134,10 @@ export interface AiMessage {
   taskId?: string;
   workedDuration?: string;
   thoughtSummary?: string;
+  progress?: ChatProgress[];
   answerStatus?: AnswerStatus;
   citations?: EvidenceCitation[];
+  answerParts?: ChatAnswerPart[];
   timeline?: AiTimelineBlock;
   regression?: RegressionComparison;
 }

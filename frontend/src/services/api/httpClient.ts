@@ -35,7 +35,7 @@ export class ApiError extends Error {
 /**
  * 预留给 FastAPI (/api/v1) 对接的统一请求器，自动注入 Bearer Token
  */
-export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+export async function apiResponse(path: string, options: ApiRequestOptions = {}): Promise<Response> {
   const token = getStoredToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -54,7 +54,11 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   if (!response.ok) {
     throw new ApiError(response.status, path);
   }
+  return response;
+}
 
+export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+  const response = await apiResponse(path, options);
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }

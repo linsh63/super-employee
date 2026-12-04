@@ -1,14 +1,19 @@
-import type { AiMessage, AnswerStatus, EvidenceCitation } from '@/types/domain';
+import type { AiMessage, AnswerPartRole, AnswerStatus, ChatProgress, EvidenceCitation } from '@/types/domain';
 
 export interface HarnessAnswer {
   run_id: string;
   conversation_id: string;
   status: 'clarify' | 'conversational' | AnswerStatus;
   answer: string;
-  citations: Array<{ id: string; source_id: string }>;
+  summary?: string;
+  citations: Array<{
+    id: string; source_id: string; snippet?: string;
+    display?: { title: string; kind: 'group_chat' | 'document' | 'meeting'; project_name: string | null } | null;
+  }>;
+  answer_parts?: Array<{ text: string; citation_ids: string[]; presentation_role?: AnswerPartRole }>;
   timeline?: Array<{ time: string | null; time_source: 'source_text' | 'record_metadata' | null;
     fact: string; citation_ids: string[] }>;
-  processing_steps?: Array<{ stage: string; status: string }>;
+  processing_steps?: ChatProgress[];
 }
 
 const steps: Record<string, string> = {
@@ -18,11 +23,24 @@ const steps: Record<string, string> = {
   context_selection: '定位项目',
   intent_recognition: '理解问题',
   evidence_retrieval: '检索资料',
+  reading_sources: '读取资料',
   supplemental_retrieval: '补充检索',
   change_assessment: '核对变更',
   answer_generation: '整理回答',
+  summarizing: '提炼结论',
   citation_verification: '核对引用',
 };
+
+export function progressLabel(step: ChatProgress) {
+  const label = steps[step.stage] ?? '处理请求';
+  if (step.source_names?.length) return `读取 ${step.source_names.join('、')}`;
+  if (step.status === 'completed') {
+    if (step.stage === 'request_classification' && step.request_type === 'work') return '已确认是工作问题';
+    if (step.evidence_count !== undefined) return `${label} · ${step.evidence_count} 条证据`;
+    if (step.project_count !== undefined) return `${label} · ${step.project_count} 个项目范围`;
+  }
+  return label;
+}
 
 export function dateLabel(value: string | null) {
   if (!value) return '时间未注明';
@@ -37,18 +55,23 @@ export function toMessage(result: Omit<HarnessAnswer, 'conversation_id'>, citati
   const timeline = result.timeline?.filter((event) => event.citation_ids.some((id) => visible.has(id)));
   const completed = result.processing_steps
     ?.filter((step) => step.status === 'completed' && steps[step.stage])
-    .map((step) => steps[step.stage]);
+    .map(progressLabel);
   return {
     id: result.run_id,
     role: 'assistant',
     content: result.answer,
+    summary: result.summary,
     createdAt: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }),
     answerStatus: result.status === 'clarify' ? 'needs_clarification'
       : result.status === 'conversational' ? undefined : result.status,
     citations,
+    answerParts: result.answer_parts?.map((part) => ({
+      text: part.text, citationIds: [...new Set(part.citation_ids.filter((id) => visible.has(id)))],
+      role: part.presentation_role,
+    })),
     ...(completed?.length ? {
       workedDuration: `Worked for ${Math.max(1, Math.round(elapsed / 1000))}s`,
-      thoughtSummary: completed.join(' → '),
+      thoughtSummary: completed.join('\n'),
     } : {}),
     ...(timeline?.some((event) => event.time) ? { timeline: {
       title: '时间线',

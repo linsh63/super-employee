@@ -114,15 +114,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const placeholderId = `pending_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
     const pendingMsg: AiMessage = {
       id: placeholderId,
+      renderKey: placeholderId,
+      workStartedAt: Date.now(),
       role: 'assistant',
       content: '',
       createdAt: nowTime,
       isPending: true,
     };
 
+    const provisionalTitle = '新对话';
     if (!targetSessionId) {
       targetSessionId = `session_${Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16)).join('-')}`;
-      const title = content.length > 18 ? `${content.slice(0, 18)}…` : content;
+      const title = services.mode === 'api' ? provisionalTitle
+        : content.length > 18 ? `${content.slice(0, 18)}…` : content;
       const newSession: AiSession = {
         id: targetSessionId,
         title,
@@ -155,39 +159,66 @@ export const useChatStore = create<ChatState>((set, get) => ({
       silent: true,
     });
 
-    void services.core.chat.askQuestion({ userId, sessionId, content, teamId: teamId ?? undefined })
+    const patchPending = (patch: (message: AiMessage) => AiMessage) => {
+      set((state) => ({
+        sessions: state.sessions.map((session) => session.id === sessionId
+          ? { ...session, messages: session.messages.map((message) => message.id === placeholderId ? patch(message) : message) }
+          : session),
+      }));
+    };
+
+    void services.core.chat.askQuestion({
+      userId, sessionId, content, teamId: teamId ?? undefined,
+      onUpdate(update) {
+        if (update.type === 'title') {
+          if (get().loadedForUserId !== userId || get().loadedForTeamId !== teamId) return;
+          set((state) => ({
+            sessions: state.sessions.map((session) => session.id === sessionId && session.title === provisionalTitle
+              ? { ...session, title: update.title }
+              : session),
+          }));
+          return;
+        }
+        patchPending((message) => {
+          if (update.type === 'summary') return { ...message, summary: update.text };
+          if (update.type === 'delta' || update.type === 'part') {
+            const steps = message.progress ?? [];
+            const numberedDraft = message.numberedDraft ?? (
+              steps.some((step) => (step.evidence_count ?? 0) > 0)
+              && !steps.some((step) => step.needs_clarification)
+            );
+            if (update.type === 'delta') return { ...message, numberedDraft, content: message.content + update.text };
+            const citations = new Map((message.citations ?? []).map((citation) => [citation.id, citation]));
+            for (const citation of update.citations) citations.set(citation.id, citation);
+            const answerParts = [...(message.answerParts ?? []), {
+              text: update.text, citationIds: update.citationIds, role: update.role,
+            }];
+            return {
+              ...message, numberedDraft, answerParts, citations: [...citations.values()],
+              content: answerParts.map((part) => part.text).join('\n\n'),
+            };
+          }
+          if (update.type === 'reset') return { ...message, content: '', summary: undefined, citations: [], answerParts: [] };
+          const steps = [...(message.progress ?? [])];
+          const running = steps.findIndex((step) => step.stage === update.stage && step.status === 'running');
+          if (running >= 0) steps[running] = update;
+          else steps.push(update);
+          return { ...message, progress: steps };
+        });
+      },
+    })
       .then((finalReply) => {
         useAsyncTaskStore.getState().markCompleted(taskId);
-        set((state) => ({
-          sessions: state.sessions.map((s) =>
-            s.id === sessionId
-              ? {
-                  ...s,
-                  messages: s.messages.map((m) => (m.id === placeholderId ? finalReply : m)),
-                }
-              : s,
-          ),
+        patchPending((message) => ({
+          ...finalReply, renderKey: message.renderKey, workStartedAt: message.workStartedAt,
+          numberedDraft: message.numberedDraft,
         }));
       })
       .catch(() => {
         useAsyncTaskStore.getState().markFailed(taskId);
-        set((state) => ({
-          sessions: state.sessions.map((s) =>
-            s.id === sessionId
-              ? {
-                  ...s,
-                  messages: s.messages.map((m) =>
-                    m.id === placeholderId
-                      ? {
-                          ...m,
-                          isPending: false,
-                          content: '请求暂时失败，请稍后重试。',
-                        }
-                      : m,
-                  ),
-                }
-              : s,
-          ),
+        patchPending((message) => ({
+          ...message, isPending: false, content: '请求暂时失败，请稍后重试。', citations: [], answerParts: [],
+          workedDuration: `Worked for ${Math.floor((Date.now() - (message.workStartedAt ?? Date.now())) / 1000)}s`,
         }));
       });
   },

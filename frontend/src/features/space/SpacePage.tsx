@@ -117,7 +117,7 @@ function triggerMarkdownDownload(item: SpaceItem) {
 }
 
 function normalizeLocateText(text: string): string {
-  return text.replace(/[\s，。、；：！？,.!?;:（）()【】[\]「」“”"'`*_~-]/g, '').toLowerCase();
+  return text.replace(/[\s，。、；：！？,.!?;:（）()【】[\]「」“”"'`*_~|#>-]/g, '').toLowerCase();
 }
 
 function locateAndHighlightReadonlyText(
@@ -174,8 +174,31 @@ function locateAndHighlightReadonlyText(
     const idx = normText.indexOf(needle);
     if (idx !== -1 && idx < segments.length) {
       const hit = segments[idx];
+      const last = segments[idx + needle.length - 1];
+      const codeBlock = hit.node.parentElement?.closest('pre');
+      if (last && codeBlock && codeBlock.contains(last.node)) {
+        const range = document.createRange();
+        range.setStart(hit.node, hit.offset);
+        range.setEnd(last.node, last.offset + 1);
+        const selection = document.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        const scrollingPane = codeBlock.closest('.overflow-y-auto');
+        if (scrollingPane instanceof HTMLElement) {
+          const line = range.getBoundingClientRect();
+          const pane = scrollingPane.getBoundingClientRect();
+          scrollingPane.scrollBy({ top: line.top - pane.top - pane.height / 2, behavior: 'smooth' });
+        } else {
+          codeBlock.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        const cleanup = () => {
+          if (selection?.rangeCount && selection.getRangeAt(0) === range) selection.removeAllRanges();
+        };
+        const timer = window.setTimeout(() => { cleanup(); onComplete?.(); }, 4000);
+        return () => { window.clearTimeout(timer); cleanup(); };
+      }
       const blockEl =
-        hit.node.parentElement?.closest('p, li, blockquote, h1, h2, h3') ??
+        hit.node.parentElement?.closest('tr, p, li, blockquote, h1, h2, h3, pre') ??
         hit.node.parentElement;
       if (blockEl instanceof HTMLElement) {
         blockEl.classList.remove('se-locate-flash-fade');
@@ -435,7 +458,7 @@ export function SpacePage() {
 
   // 只读事实（会议纪要 / 群聊记录）从 Chat 跳转查看原文时，独立高亮命中段落 4 秒并滚动居中
   useEffect(() => {
-    if (!activeItem || activeItem.type === 'document' || !activeLocateSnippet) return;
+    if (!activeItem || (activeItem.type === 'document' && activeItem.editable !== false) || !activeLocateSnippet) return;
     let cleanupHighlight: (() => void) | undefined;
     const raf = window.requestAnimationFrame(() => {
       if (readonlyContentRef.current) {
@@ -450,7 +473,7 @@ export function SpacePage() {
       window.cancelAnimationFrame(raf);
       cleanupHighlight?.();
     };
-  }, [activeItem?.id, activeItem?.type, activeLocateSnippet, locateTarget?.nonce]);
+  }, [activeItem?.id, activeItem?.type, activeItem?.editable, activeLocateSnippet, locateTarget?.nonce]);
 
   // Esc 关闭模态框
   useEffect(() => {
@@ -1274,12 +1297,11 @@ export function SpacePage() {
                 </div>
 
                 {/* 正文区：文档所见即所得直接编辑，会议与群聊只读保真 */}
-                {activeItem.type === 'document' ? (
+                {activeItem.type === 'document' && activeItem.editable !== false ? (
                   <WysiwygDocEditor
                     key={activeItem.id}
                     initialMarkdown={activeItem.content}
-                    autoFocus={activeItem.editable !== false}
-                    readOnly={activeItem.editable === false}
+                    autoFocus
                     locateText={activeLocateSnippet}
                     locateNonce={locateTarget?.nonce ?? 0}
                     onLocateComplete={clearLocateTarget}

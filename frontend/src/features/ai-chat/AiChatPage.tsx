@@ -23,10 +23,10 @@ import {
   Trash,
   Video,
 } from '@openai/apps-sdk-ui/components/Icon';
-import { Markdown } from '@openai/apps-sdk-ui/components/Markdown';
 import { Menu } from '@openai/apps-sdk-ui/components/Menu';
-import { ShimmerText } from '@openai/apps-sdk-ui/components/ShimmerText';
 import { ChatTimeline } from '@/features/ai-chat/ChatTimeline';
+import { CitedAnswer } from '@/features/ai-chat/CitedAnswer';
+import { AnswerProgress } from '@/features/ai-chat/AnswerProgress';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useChatStore } from '@/stores/useChatStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
@@ -77,7 +77,6 @@ export function AiChatPage() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [draft, setDraft] = useState('');
-  const [expandedThoughts, setExpandedThoughts] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [feedbackMap, setFeedbackMap] = useState<Record<string, 'up' | 'down' | null>>({});
   const [selectedCitationId, setSelectedCitationId] = useState<string | null>(null);
@@ -142,6 +141,14 @@ export function AiChatPage() {
       el.scrollTop = el.scrollHeight;
     }
   }, [activeSession?.id, activeSession?.messages.length]);
+
+  const latestMessage = activeSession?.messages.at(-1);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 180) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [latestMessage?.content, latestMessage?.summary, latestMessage?.progress, latestMessage?.isPending]);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -660,7 +667,7 @@ export function AiChatPage() {
                   {activeSession.messages.map((msg) => {
                     const feedback = feedbackMap[msg.id] ?? null;
                     return (
-                      <div key={msg.id}>
+                      <div key={msg.renderKey ?? msg.id}>
                         {msg.dateGroupLabel && (
                           <div className="my-3 text-center text-[12px] text-tertiary">
                             {msg.dateGroupLabel}
@@ -705,56 +712,24 @@ export function AiChatPage() {
                           </div>
                         ) : (
                           <div className="flex flex-col items-start gap-2">
-                            {msg.isPending ? (
-                              <ShimmerText as="span" className="text-[13px] text-secondary">
-                                Thinking…
-                              </ShimmerText>
-                            ) : (
+                            <AnswerProgress message={msg} />
+                            {msg.summary && (
+                              <p className="w-full text-[15px] leading-[1.7] text-primary">
+                                <strong>{msg.summary}</strong>
+                              </p>
+                            )}
+                            {msg.timeline && (
+                              <ChatTimeline timeline={msg.timeline} onSelectCitation={handleInspectCitation} />
+                            )}
+                            {msg.content && (
+                              <div className="w-full text-[15px] leading-[1.7] text-primary">
+                                <CitedAnswer message={msg} onInspect={handleInspectCitation} />
+                              </div>
+                            )}
+                            {!msg.isPending && (
                               <>
-                                {msg.workedDuration && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setExpandedThoughts((prev) => ({
-                                        ...prev,
-                                        [msg.id]: !prev[msg.id],
-                                      }))
-                                    }
-                                    className="inline-flex items-center gap-1 text-[13px] text-tertiary transition-colors hover:text-secondary cursor-pointer"
-                                  >
-                                    <span>{msg.workedDuration}</span>
-                                    <ChevronRight
-                                      className={`size-3.5 transition-transform ${
-                                        expandedThoughts[msg.id] ? 'rotate-90' : ''
-                                      }`}
-                                    />
-                                  </button>
-                                )}
-
-                                {expandedThoughts[msg.id] && msg.thoughtSummary && (
-                                  <div
-                                    style={{ borderColor: 'var(--se-divider)' }}
-                                    className="border-l-2 pl-3 text-[12.5px] leading-relaxed text-secondary"
-                                  >
-                                    {msg.thoughtSummary}
-                                  </div>
-                                )}
-
-                                {msg.timeline && (
-                                  <ChatTimeline
-                                    timeline={msg.timeline}
-                                    onSelectCitation={handleInspectCitation}
-                                  />
-                                )}
-
-                                {msg.content && (
-                                  <div className="w-full text-[15px] leading-[1.7] text-primary">
-                                    <Markdown>{msg.content}</Markdown>
-                                  </div>
-                                )}
-
-                                {/* 内联蓝色引用链接（贴近原版截图样式，点击展开右侧 Sources 原文片段） */}
-                                {msg.citations && msg.citations.length > 0 && (
+                                {/* 历史回答缺少逐段引用关系时，继续提供来源入口。 */}
+                                {!msg.answerParts?.length && msg.citations && msg.citations.length > 0 && (
                                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px]">
                                     {msg.citations.map((cit, idx) => (
                                       <span key={cit.id} className="inline-flex items-center gap-2">
