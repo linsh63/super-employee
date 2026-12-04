@@ -1,5 +1,5 @@
 import { chatApi } from '@/services/api/chatApi';
-import type { ICoreServices } from '@/services/contracts/core';
+import type { ICoreServices, ProjectCreateInput } from '@/services/contracts/core';
 import { ApiError, apiRequest, clearStoredAuth, getStoredToken, setStoredAuth } from '@/services/api/httpClient';
 import type {
   ProjectDataSource,
@@ -12,12 +12,22 @@ import type {
   UserProfile,
 } from '@/types/domain';
 
+function projectCreateBody({ name, description, boundGroupIds, dataSources, newExternalGroups }: ProjectCreateInput) {
+  return JSON.stringify({
+    name,
+    description,
+    bound_group_ids: boundGroupIds,
+    data_sources: dataSources ?? [],
+    new_external_groups: newExternalGroups ?? [],
+  });
+}
+
 async function currentUser(): Promise<UserProfile> {
   const [actor, projects] = await Promise.all([
-    apiRequest<{ id: string; email: string }>('/auth/me'),
+    apiRequest<{ id: string; email: string; displayName?: string }>('/auth/me'),
     apiRequest<Array<{ id: string; role: string }>>('/projects'),
   ]);
-  const name = actor.email.split('@')[0];
+  const name = actor.displayName || actor.email.split('@')[0];
   const owned = projects.filter((project) => project.role === 'owner');
   return {
     id: actor.id, name, title: '', department: '', avatarText: name.slice(0, 1), avatarTone: 'pine',
@@ -95,6 +105,24 @@ export const coreApiService: ICoreServices = {
     async listTeams() {
       return apiRequest<TeamWorkspace[]>('/teams');
     },
+    async listFeishuGroups(teamId) {
+      return apiRequest(`/teams/${encodeURIComponent(teamId)}/feishu/groups`);
+    },
+    async queueProject(teamId, input) {
+      return apiRequest(`/teams/${encodeURIComponent(teamId)}/project-requests`, {
+        method: 'POST',
+        body: projectCreateBody(input),
+      });
+    },
+    async projectRequest(teamId, requestId) {
+      return apiRequest(`/teams/${encodeURIComponent(teamId)}/project-requests/${encodeURIComponent(requestId)}`);
+    },
+    async queueProjectSources(teamId, projectId, dataSources, newExternalGroups) {
+      return apiRequest(`/teams/${encodeURIComponent(teamId)}/projects/${encodeURIComponent(projectId)}/source-requests`, {
+        method: 'POST',
+        body: JSON.stringify({ data_sources: dataSources, new_external_groups: newExternalGroups }),
+      });
+    },
     async createTeam({ name, description }) {
       return apiRequest<TeamWorkspace>('/teams', {
         method: 'POST',
@@ -130,16 +158,10 @@ export const coreApiService: ICoreServices = {
         },
       );
     },
-    async createProject(teamId: string, { name, description, boundGroupIds, dataSources, newExternalGroups }) {
+    async createProject(teamId: string, input) {
       return apiRequest<TeamProject>(`/teams/${encodeURIComponent(teamId)}/projects`, {
         method: 'POST',
-        body: JSON.stringify({
-          name,
-          description,
-          bound_group_ids: boundGroupIds,
-          data_sources: dataSources ?? [],
-          new_external_groups: newExternalGroups ?? [],
-        }),
+        body: projectCreateBody(input),
       });
     },
     async renameProject(teamId: string, projectId: string, name: string) {

@@ -74,8 +74,32 @@ export interface NewExternalGroupInput {
   isMultiProject: boolean;
 }
 
+export interface ProjectCreateInput {
+  name: string;
+  description?: string;
+  boundGroupIds: string[];
+  dataSources?: ProjectDataSource[];
+  newExternalGroups?: NewExternalGroupInput[];
+}
+
+export interface ProjectCreationRequest {
+  id: string;
+  status: 'pending' | 'running' | 'ready' | 'failed';
+  project_id: string | null;
+  error: string | null;
+}
+
 export interface ITeamService {
   listTeams(userId: string): Promise<TeamWorkspace[]>;
+  listFeishuGroups?(teamId: string): Promise<{
+    appId: string;
+    ready: boolean;
+    groups: Array<{ id: string; groupName: string; memberCount: number; isMultiProject: boolean }>;
+  }>;
+  queueProject?(teamId: string, input: ProjectCreateInput): Promise<ProjectCreationRequest>;
+  queueProjectSources?(teamId: string, projectId: string, sources: ProjectDataSource[],
+    newExternalGroups: NewExternalGroupInput[]): Promise<ProjectCreationRequest>;
+  projectRequest?(teamId: string, requestId: string): Promise<ProjectCreationRequest>;
   createTeam(params: {
     userId: string;
     name: string;
@@ -91,13 +115,7 @@ export interface ITeamService {
   removeMember(teamId: string, targetUserId: string): Promise<void>;
   createProject(
     teamId: string,
-    params: {
-      name: string;
-      description?: string;
-      boundGroupIds: string[];
-      dataSources?: ProjectDataSource[];
-      newExternalGroups?: NewExternalGroupInput[];
-    },
+    params: ProjectCreateInput,
   ): Promise<TeamProject>;
   renameProject(teamId: string, projectId: string, name: string): Promise<void>;
   updateProject(

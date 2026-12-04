@@ -141,13 +141,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }));
     } else {
       const sid = targetSessionId;
-      set((state) => ({
-        sessions: state.sessions.map((s) =>
-          s.id === sid
-            ? { ...s, updatedAt: '刚刚', messages: [...s.messages, userMsg, pendingMsg] }
-            : s,
-        ),
-      }));
+      set((state) => {
+        const session = state.sessions.find((item) => item.id === sid);
+        if (!session) return state;
+        return {
+          sessions: [
+            { ...session, updatedAt: '刚刚', messages: [...session.messages, userMsg, pendingMsg] },
+            ...state.sessions.filter((item) => item.id !== sid),
+          ],
+        };
+      });
     }
 
     const sessionId = targetSessionId;

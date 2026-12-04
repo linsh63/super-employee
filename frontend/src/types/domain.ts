@@ -409,6 +409,9 @@ export interface SpaceItem {
   sourceKind: SpaceSourceKind;
   /** 贡献者或自动同步来源名称，例如「沈明远」「飞书群同步」 */
   authorName: string;
+  speakerNames?: Record<string, string>;
+  originScopeTag?: string;
+  messageHeader?: { author: string; sentAt: string };
   authorAvatarText: string;
   authorAvatarColor: 'primary' | 'secondary' | 'success' | 'info' | 'discovery' | 'danger';
   sourceDetail: string;

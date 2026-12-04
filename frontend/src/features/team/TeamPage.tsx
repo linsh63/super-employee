@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Avatar } from '@openai/apps-sdk-ui/components/Avatar';
 import { Button } from '@openai/apps-sdk-ui/components/Button';
@@ -29,6 +29,8 @@ import {
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
 import { useSpaceStore } from '@/stores/useSpaceStore';
+import { services } from '@/services/registry';
+import type { ITeamService, ProjectCreationRequest } from '@/services/contracts/core';
 import {
   getMemberRole,
   getMemberVisibleProjectNames,
@@ -164,6 +166,18 @@ function formatPlatformTag(platform: ExternalGroupPlatform, fallback: string): s
   return fallback;
 }
 
+function projectCreationReason(error: string | null): string {
+  switch (error) {
+    case 'group_already_bound': return '所选主群已关联其他项目，请更换群聊。';
+    case 'feishu_source_requires_separate_group': return '已有专属项目群不能作为额外来源，请更换来源群。';
+    case 'feishu_group_not_verified': return '无法核验群成员，请确认你与 SuperEmployee 都在该群。';
+    case 'dedicated_group_required': return '所选群为协作群，请选择一个专属主群。';
+    case 'feishu_unavailable':
+    case 'feishu_group_lookup_failed': return '飞书接口暂时不可用，请稍后重试。';
+    default: return '请检查群聊关联后重试。';
+  }
+}
+
 export function TeamPage() {
   const navigate = useNavigate();
   const currentUser = useAuthStore((s) => s.currentUser);
@@ -211,6 +225,18 @@ export function TeamPage() {
   const [primaryGroupDraft, setPrimaryGroupDraft] = useState<DraftGroupRef | null>(null);
   const [dataSourceDrafts, setDataSourceDrafts] = useState<DraftDataSource[]>([]);
   const [createProjectError, setCreateProjectError] = useState('');
+  const [submittingProject, setSubmittingProject] = useState(false);
+  const [sourceUpdates, setSourceUpdates] = useState<Record<string, ProjectCreationRequest & {
+    teamId: string;
+    sources: DraftDataSource[];
+  }>>({});
+  const [projectCreation, setProjectCreation] = useState<(ProjectCreationRequest & {
+    teamId: string;
+    name: string;
+    description: string;
+    group: DraftGroupRef;
+    sources: DraftDataSource[];
+  }) | null>(null);
 
   // 方式 1 接入槽位弹窗（主群聊绑定 + 群聊/文档/会议数据来源占位入口共用）
   const [groupConnector, setGroupConnector] = useState<{
@@ -220,11 +246,23 @@ export function TeamPage() {
     provider: string;
   } | null>(null);
   const [customGroupNameDraft, setCustomGroupNameDraft] = useState('');
+  const [feishuDirectory, setFeishuDirectory] = useState<(Awaited<ReturnType<NonNullable<ITeamService['listFeishuGroups']>>> & {
+    teamId: string;
+  }) | null>(null);
+  const [selectedFeishuSources, setSelectedFeishuSources] = useState<DraftGroupRef[]>([]);
+  const [directoryError, setDirectoryError] = useState('');
+  const [connectorError, setConnectorError] = useState('');
+  const [selectingGroup, setSelectingGroup] = useState(false);
 
   const teamActionsRef = useRef<TeamSwitcherActions | null>(null);
   const newProjectInputRef = useRef<HTMLInputElement>(null);
   const editProjectInputRef = useRef<HTMLInputElement>(null);
   const prevSelectionRef = useRef<TeamSelection>(null);
+  const projectListRef = useRef<HTMLDivElement>(null);
+  const selectCreatedProject = useCallback((projectId: string) => {
+    setSelection({ kind: 'project', id: projectId });
+    if (projectListRef.current) projectListRef.current.scrollTop = 0;
+  }, []);
 
   useEffect(() => {
     if (currentUser && loadedForUserId !== currentUser.id) {
@@ -237,11 +275,121 @@ export function TeamPage() {
     [teams, activeTeamId],
   );
 
-  const currentRole = useMemo(
-    () => getMemberRole(activeTeam, currentUser?.id),
-    [activeTeam, currentUser?.id],
-  );
+  const feishuTeamId = activeTeam?.id;
+  const isFeishuPicker = groupConnector?.platform === 'feishu' && Boolean(services.core.team.listFeishuGroups);
+  const feishuGroups = feishuDirectory?.teamId === feishuTeamId ? feishuDirectory : null;
+  const currentRole = getMemberRole(activeTeam, currentUser?.id);
   const isAdmin = isTeamAdminRole(currentRole);
+  const activeCreation = projectCreation?.teamId === feishuTeamId ? projectCreation : null;
+  const creationId = activeCreation?.id;
+  const creationStatus = activeCreation?.status;
+  useEffect(() => {
+    const fetchStatus = services.core.team.projectRequest;
+    if (!feishuTeamId || !currentUser || !fetchStatus) return;
+    const pending = Object.entries(sourceUpdates).filter(([, job]) =>
+      job.teamId === feishuTeamId && (job.status === 'pending' || job.status === 'running'));
+    if (!pending.length) return;
+    const userId = currentUser.id;
+    let disposed = false;
+    let busy = false;
+    const poll = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const results = await Promise.allSettled(pending.map(async ([projectId, job]) => ({
+          projectId, result: await fetchStatus(job.teamId, job.id),
+        })));
+        const updates = results.flatMap((entry) => entry.status === 'fulfilled'
+          && (entry.value.result.status === 'ready' || entry.value.result.status === 'failed') ? [entry.value] : []);
+        if (disposed || !updates.length) return;
+        if (updates.some(({ result }) => result.status === 'ready')) await loadTeams(userId);
+        if (!disposed) setSourceUpdates((previous) => {
+          const next = { ...previous };
+          for (const { projectId, result } of updates) {
+            if (next[projectId]?.id === result.id) next[projectId] = { ...next[projectId], ...result };
+          }
+          return next;
+        });
+      } catch {
+        // Retry refreshing the workspace on the next poll.
+      } finally {
+        busy = false;
+      }
+    };
+    void poll();
+    const timer = window.setInterval(poll, 1000);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [feishuTeamId, currentUser, sourceUpdates, loadTeams]);
+  useEffect(() => {
+    const fetchStatus = services.core.team.projectRequest;
+    if (!feishuTeamId || !currentUser || !creationId || !fetchStatus
+        || (creationStatus !== 'pending' && creationStatus !== 'running')) return;
+    const teamId = feishuTeamId;
+    const userId = currentUser.id;
+    let disposed = false;
+    let busy = false;
+    const poll = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const job = await fetchStatus(teamId, creationId);
+        if (disposed || job.status === 'pending' || job.status === 'running') return;
+        if (job.status === 'ready') await loadTeams(userId);
+        if (disposed) return;
+        setProjectCreation((previous) => previous?.id === job.id ? { ...previous, ...job } : previous);
+        if (job.status === 'ready' && job.project_id && useTeamStore.getState().activeTeamId === teamId) {
+          selectCreatedProject(job.project_id);
+        }
+      } catch {
+        // A lost polling request does not change the server's creation state.
+      } finally {
+        busy = false;
+      }
+    };
+    void poll();
+    const timer = window.setInterval(poll, 1000);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+    };
+  }, [feishuTeamId, currentUser, creationId, creationStatus, loadTeams, selectCreatedProject]);
+
+  useEffect(() => {
+    const listGroups = services.core.team.listFeishuGroups;
+    if (!isAdmin || !feishuTeamId || !listGroups) return;
+    const teamId = feishuTeamId;
+    let disposed = false;
+    let busy = false;
+    const refresh = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const result = await listGroups(teamId);
+        if (!disposed) {
+          setFeishuDirectory({ ...result, teamId });
+          setDirectoryError('');
+        }
+      } catch {
+        if (!disposed) {
+          setFeishuDirectory(null);
+          setDirectoryError('无法获取飞书群聊，请确认团队已接入飞书且当前账号已绑定。');
+        }
+      } finally {
+        busy = false;
+      }
+    };
+    void refresh();
+    const timer = isFeishuPicker ? window.setInterval(refresh, 2500) : undefined;
+    window.addEventListener('focus', refresh);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [feishuTeamId, isAdmin, isFeishuPicker]);
 
   const myVisibleProjectSet = useMemo(() => {
     if (!activeTeam || !currentUser) return new Set<string>();
@@ -260,8 +408,8 @@ export function TeamPage() {
   /** 负责人 / 管理员可见部门全部项目；普通成员仅可见自己参与的项目 */
   const displayedProjects = useMemo(() => {
     if (!activeTeam) return [];
-    if (isAdmin) return activeTeam.projects;
-    return activeTeam.projects.filter((p) => myVisibleProjectSet.has(p.name));
+    const projects = isAdmin ? activeTeam.projects : activeTeam.projects.filter((p) => myVisibleProjectSet.has(p.name));
+    return [...projects].reverse().sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
   }, [activeTeam, isAdmin, myVisibleProjectSet]);
 
   const groupBoundProjectMap = useMemo(() => {
@@ -420,11 +568,20 @@ export function TeamPage() {
     if (selection && selection.kind !== 'create_project') {
       prevSelectionRef.current = selection;
     }
-    setNewProjectName('');
-    setNewProjectDesc('');
-    setPrimaryGroupDraft(null);
-    setDataSourceDrafts([]);
-    setCreateProjectError('');
+    if (activeCreation?.status === 'failed') {
+      setNewProjectName(activeCreation.name);
+      setNewProjectDesc(activeCreation.description);
+      setPrimaryGroupDraft(activeCreation.group);
+      setDataSourceDrafts(activeCreation.sources);
+      setProjectCreation(null);
+      setCreateProjectError(projectCreationReason(activeCreation.error));
+    } else {
+      setNewProjectName('');
+      setNewProjectDesc('');
+      setPrimaryGroupDraft(null);
+      setDataSourceDrafts([]);
+      setCreateProjectError('');
+    }
     setSelection({ kind: 'create_project' });
     closeMobileDrawer();
     window.setTimeout(() => newProjectInputRef.current?.focus(), 30);
@@ -443,6 +600,16 @@ export function TeamPage() {
   const openGroupConnector = (mode: GroupConnectorMode) => {
     const isPrimary = mode === 'create_primary' || mode === 'edit_primary';
     setCustomGroupNameDraft('');
+    setConnectorError('');
+    const last = mode === 'edit_data_source' && selectedProject ? sourceUpdates[selectedProject.id] : undefined;
+    setSelectedFeishuSources(last?.status === 'failed' ? last.sources.flatMap((source) => source.externalRefId ? [{
+      id: source.externalRefId,
+      platform: 'feishu',
+      platformLabel: source.providerLabel,
+      groupName: source.name,
+      isMultiProject: true,
+      isCustom: Boolean(source.customGroup),
+    }] : []) : []);
     setGroupConnector({
       mode,
       sourceKind: isPrimary ? 'group_chat' : null,
@@ -451,40 +618,55 @@ export function TeamPage() {
     });
   };
 
-  const handleAddDataSource = async (source: DraftDataSource) => {
+  const handleAddDataSources = async (sources: DraftDataSource[]) => {
     if (!groupConnector) return;
+    const append = <T extends ProjectDataSource>(existing: T[], additions: T[]) => {
+      const byId = new Map(existing.map((source) => [source.externalRefId ?? source.id, source]));
+      for (const source of additions) {
+        const key = source.externalRefId ?? source.id;
+        if (!byId.has(key)) byId.set(key, source);
+      }
+      return [...byId.values()];
+    };
     if (groupConnector.mode === 'create_data_source') {
-      setDataSourceDrafts((prev) => {
-        if (
-          source.externalRefId &&
-          prev.some((item) => item.externalRefId === source.externalRefId)
-        ) {
-          return prev;
-        }
-        return [...prev, source];
-      });
+      setDataSourceDrafts((prev) => append(prev, sources));
       setCreateProjectError('');
     } else if (groupConnector.mode === 'edit_data_source' && activeTeam && selectedProject) {
       const existing = selectedProject.dataSources ?? [];
-      if (
-        source.externalRefId &&
-        existing.some((item) => item.externalRefId === source.externalRefId)
-      ) {
-        setGroupConnector(null);
-        setCustomGroupNameDraft('');
-        return;
+      const queueSources = services.core.team.queueProjectSources;
+      const projectId = selectedProject.id;
+      const teamId = activeTeam.id;
+      const keys = new Set(existing.map((source) => source.externalRefId ?? source.id));
+      const additions = append([], sources).filter((source) => !keys.has(source.externalRefId ?? source.id));
+      if (queueSources && additions.some((source) => source.kind === 'group_chat' && source.provider === 'feishu')) {
+        const job = await queueSources(teamId, projectId,
+          additions.map(({ customGroup: _custom, ...source }) => source),
+          additions.flatMap(({ customGroup }) => customGroup ? [customGroup] : []));
+        setSourceUpdates((previous) => ({ ...previous, [projectId]: { ...job, teamId, sources: additions } }));
+        if (job.status === 'ready' && currentUser) void loadTeams(currentUser.id).catch(console.warn);
+      } else if (additions.length) {
+        await updateProjectDataSources(teamId, projectId,
+          [...existing, ...additions.map(({ customGroup: _custom, ...source }) => source)],
+          additions.flatMap(({ customGroup }) => customGroup ? [customGroup] : []));
       }
-      const { customGroup, ...cleanSource } = source;
-      await updateProjectDataSources(
-        activeTeam.id,
-        selectedProject.id,
-        [...existing, cleanSource],
-        customGroup ? [customGroup] : undefined,
-      );
     }
     setGroupConnector(null);
     setCustomGroupNameDraft('');
   };
+  const handleAddDataSource = (source: DraftDataSource) => handleAddDataSources([source]);
+
+  const groupDataSource = (group: DraftGroupRef): DraftDataSource => ({
+    id: `ds_grp_${group.id}`,
+    kind: 'group_chat',
+    provider: group.platform,
+    providerLabel: formatPlatformTag(group.platform, group.platformLabel),
+    name: group.groupName,
+    externalRefId: group.id,
+    customGroup: group.isCustom ? {
+      id: group.id, platform: group.platform, platformLabel: group.platformLabel,
+      groupName: group.groupName, isMultiProject: group.isMultiProject,
+    } : undefined,
+  });
 
   const handleSelectConnectedGroup = async (group: DraftGroupRef) => {
     if (!groupConnector) return;
@@ -492,6 +674,7 @@ export function TeamPage() {
 
     if (mode === 'create_primary') {
       setPrimaryGroupDraft(group);
+      if (isFeishuPicker) setNewProjectName((name) => name.trim() ? name : group.groupName);
       // 若该群之前在数据来源里，自动去重避免重复
       setDataSourceDrafts((prev) =>
         prev.filter((item) => !(item.kind === 'group_chat' && item.externalRefId === group.id)),
@@ -521,24 +704,7 @@ export function TeamPage() {
     }
 
     // 作为数据来源接入（群聊类型）
-    const source: DraftDataSource = {
-      id: `ds_grp_${group.id}`,
-      kind: 'group_chat',
-      provider: group.platform,
-      providerLabel: formatPlatformTag(group.platform, group.platformLabel),
-      name: group.groupName,
-      externalRefId: group.id,
-      customGroup: group.isCustom
-        ? {
-            id: group.id,
-            platform: group.platform,
-            platformLabel: group.platformLabel,
-            groupName: group.groupName,
-            isMultiProject: group.isMultiProject,
-          }
-        : undefined,
-    };
-    await handleAddDataSource(source);
+    await handleAddDataSource(groupDataSource(group));
   };
 
   const handleConfirmCustomGroup = () => {
@@ -634,7 +800,7 @@ export function TeamPage() {
   };
 
   const handleSubmitCreateProject = async () => {
-    if (!activeTeam) return;
+    if (!activeTeam || submittingProject) return;
     if (!newProjectName.trim()) {
       setCreateProjectError('请输入项目名称');
       return;
@@ -662,17 +828,35 @@ export function TeamPage() {
     const cleanDataSources: ProjectDataSource[] = dataSourceDrafts.map(
       ({ customGroup: _custom, ...rest }) => rest,
     );
+    const input = {
+      name: newProjectName.trim(),
+      description: newProjectDesc.trim() || undefined,
+      boundGroupIds: [primaryGroupDraft.id],
+      dataSources: cleanDataSources,
+      newExternalGroups: customGroups,
+    };
+    setSubmittingProject(true);
     try {
-      const created = await createProject(activeTeam.id, {
-        name: newProjectName.trim(),
-        description: newProjectDesc.trim() || undefined,
-        boundGroupIds: [primaryGroupDraft.id],
-        dataSources: cleanDataSources,
-        newExternalGroups: customGroups,
-      });
-      setSelection({ kind: 'project', id: created.id });
+      const { queueProject } = services.core.team;
+      if (queueProject && (primaryGroupDraft.platform === 'feishu'
+          || cleanDataSources.some((source) => source.kind === 'group_chat' && source.provider === 'feishu'))) {
+        const job = await queueProject(activeTeam.id, input);
+        setProjectCreation({ ...job, teamId: activeTeam.id, name: input.name, description: newProjectDesc,
+          group: primaryGroupDraft, sources: dataSourceDrafts });
+        if (job.status === 'ready' && job.project_id && currentUser) {
+          await loadTeams(currentUser.id);
+          if (useTeamStore.getState().activeTeamId === activeTeam.id) selectCreatedProject(job.project_id);
+        } else {
+          exitCreateProjectView();
+        }
+        return;
+      }
+      const created = await createProject(activeTeam.id, input);
+      selectCreatedProject(created.id);
     } catch (err) {
       setCreateProjectError(err instanceof Error ? err.message : '创建项目失败');
+    } finally {
+      setSubmittingProject(false);
     }
   };
 
@@ -757,6 +941,7 @@ export function TeamPage() {
                 type="button"
                 aria-label="新建项目"
                 title="新建项目"
+                disabled={activeCreation?.status === 'pending' || activeCreation?.status === 'running'}
                 onClick={openCreateProjectView}
                 style={{
                   backgroundColor:
@@ -769,7 +954,14 @@ export function TeamPage() {
             )}
           </div>
 
-          <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-2 pb-3">
+          <div ref={projectListRef} className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-2 pb-3">
+            {activeCreation && activeCreation.status !== 'ready' && (
+              <p role="status" className={`px-2 py-1 text-[12px] ${activeCreation.status === 'failed' ? 'text-danger' : 'text-tertiary'}`}>
+                {activeCreation.status === 'failed'
+                  ? `「${activeCreation.name}」创建失败。${projectCreationReason(activeCreation.error)}`
+                  : `正在核验「${activeCreation.name}」的飞书群聊…`}
+              </p>
+            )}
             {displayedProjects.length > 0 ? (
               displayedProjects.map((proj) => {
                 const isSelected = selection?.kind === 'project' && selection.id === proj.id;
@@ -832,6 +1024,8 @@ export function TeamPage() {
     return activeTeam.externalGroups.find((g) => g.id === primaryId) ?? null;
   }, [activeTeam, selectedProject]);
 
+  const selectedSourceUpdate = selectedProject ? sourceUpdates[selectedProject.id] : undefined;
+  const selectedSourcesPending = selectedSourceUpdate?.status === 'pending' || selectedSourceUpdate?.status === 'running';
   const selectedDataSources = useMemo(() => {
     if (!selectedProject) return [];
     return selectedProject.dataSources ?? [];
@@ -1424,6 +1618,7 @@ export function TeamPage() {
                     color="primary"
                     size="md"
                     pill={false}
+                    disabled={submittingProject}
                     onClick={() => void handleSubmitCreateProject()}
                   >
                     Create
@@ -1465,6 +1660,7 @@ export function TeamPage() {
                   color="secondary"
                   size="xs"
                   pill={false}
+                  disabled={selectedSourcesPending}
                   onClick={() => openGroupConnector('edit_data_source')}
                 >
                   <Plus className="size-[13px]" />
@@ -1475,6 +1671,14 @@ export function TeamPage() {
 
             <div className="flex-1 overflow-y-auto">
               <div className="mx-auto w-full max-w-[540px] px-6 py-6 sm:px-10">
+                {selectedSourcesPending && (
+                  <p role="status" className="mb-3 text-[12.5px] text-tertiary">正在核验新添加的飞书来源…</p>
+                )}
+                {selectedSourceUpdate?.status === 'failed' && (
+                  <p role="status" className="mb-3 text-[12.5px] text-danger">
+                    添加来源失败。{projectCreationReason(selectedSourceUpdate.error)}
+                  </p>
+                )}
                 {selectedDataSources.length === 0 ? (
                   <div className="py-16 text-center text-[13.5px] text-tertiary">
                     暂无数据来源
@@ -2069,19 +2273,37 @@ export function TeamPage() {
             ? GROUP_CONNECTOR_CHANNELS.find((c) => c.platform === groupConnector.platform) ?? null
             : null;
 
-        const platformGroups = activeChannel
+        const groups: DraftGroupRef[] = isFeishuPicker
+          ? (feishuGroups?.groups ?? [])
+              .filter((group) => isPrimary ? !group.isMultiProject : group.id !== activePrimaryId)
+              .map((group) => ({
+                ...group,
+                platform: 'feishu',
+                platformLabel: '飞书',
+                isMultiProject: !isPrimary || group.isMultiProject,
+                isCustom: !activeTeam.externalGroups.some((current) => current.id === group.id),
+              }))
+          : activeChannel
           ? activeTeam.externalGroups.filter((g) => {
               if (g.platform !== activeChannel.platform) return false;
               if (isPrimary) return !g.isMultiProject;
               return g.id !== activePrimaryId;
             })
           : [];
+        const platformGroups = isPrimary ? groups.filter((group) =>
+          group.id === activePrimaryId || !groupBoundProjectMap.has(group.id)) : groups;
+        const isFeishuSourcePicker = isFeishuPicker && !isPrimary;
+        const selectedSources = selectedFeishuSources.filter((selected) =>
+          platformGroups.some((group) => group.id === selected.id)
+          && !groupBoundProjectMap.has(selected.id) && !activeSourceGroupRefSet.has(selected.id));
 
         const canStepBack =
           Boolean(activeChannel) || (!isPrimary && groupConnector.sourceKind !== null);
 
         const handleConnectorBack = () => {
           setCustomGroupNameDraft('');
+          setConnectorError('');
+          setSelectedFeishuSources([]);
           if (activeChannel) {
             setGroupConnector({ ...groupConnector, platform: null });
           } else if (!isPrimary && groupConnector.sourceKind !== null) {
@@ -2281,8 +2503,28 @@ export function TeamPage() {
                     style={{ borderColor: 'var(--se-divider)' }}
                     className="rounded-[10px] border border-dashed px-3 py-2 text-[12px] leading-[1.55] text-tertiary"
                   >
-                    {activeChannel.slotHint}
+                    {isFeishuPicker ? (
+                      feishuGroups ? (
+                        <>
+                          没找到要接入的群聊？请先
+                          <a
+                            className="text-[var(--se-link-color)] hover:underline"
+                            href={`https://applink.feishu.cn/client/bot/open?appId=${encodeURIComponent(feishuGroups.appId)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            在飞书群内添加机器人
+                          </a>
+                          。
+                          <br />
+                          添加后，群聊列表将自动更新。
+                        </>
+                      ) : '正在核对飞书连接'
+                    ) : activeChannel.slotHint}
                   </div>
+                  {isFeishuPicker && (connectorError || directoryError) && (
+                    <p role="status" className="text-[12px] text-danger">{connectorError || directoryError}</p>
+                  )}
 
                   {activeChannel.platform !== 'internal' && (
                     <div
@@ -2291,37 +2533,43 @@ export function TeamPage() {
                     >
                       {platformGroups.length === 0 ? (
                         <div className="flex h-full items-center justify-center px-4 text-center text-[12.5px] text-tertiary">
-                          当前暂无已同步的{activeChannel.platformLabel}群，可在下方模拟接入新群
+                          {isFeishuPicker
+                            ? directoryError ? '群列表暂不可用'
+                              : feishuGroups?.ready ? '暂无可关联的飞书群' : '飞书群名单正在同步…'
+                            : `当前暂无已同步的${activeChannel.platformLabel}群，可在下方模拟接入新群`}
                         </div>
                       ) : (
                         platformGroups.map((g) => {
-                          const boundTo = isPrimary ? groupBoundProjectMap.get(g.id) : undefined;
+                          const boundTo = isPrimary || isFeishuPicker ? groupBoundProjectMap.get(g.id) : undefined;
                           const boundToOther =
-                            boundTo && (!isEditMode || boundTo.id !== selectedProject?.id)
+                            boundTo && (!isPrimary || !isEditMode || boundTo.id !== selectedProject?.id)
                               ? boundTo
                               : undefined;
                           const alreadyAdded = !isPrimary && activeSourceGroupRefSet.has(g.id);
                           const isCurrentPrimary = isPrimary && activePrimaryId === g.id;
-                          const disabled = Boolean(boundToOther) || alreadyAdded;
+                          const isSelectedSource = isFeishuSourcePicker && selectedSources.some((item) => item.id === g.id);
+                          const disabled = Boolean(boundToOther) || alreadyAdded || selectingGroup;
 
                           return (
                             <button
                               key={g.id}
                               type="button"
                               disabled={disabled}
-                              onClick={() =>
-                                void handleSelectConnectedGroup({
-                                  id: g.id,
-                                  platform: g.platform,
-                                  platformLabel: g.platformLabel,
-                                  groupName: g.groupName,
-                                  memberCount: g.memberCount,
-                                  isMultiProject: g.isMultiProject,
-                                })
-                              }
+                              aria-pressed={isFeishuSourcePicker ? isSelectedSource : undefined}
+                              onClick={() => {
+                                if (isFeishuSourcePicker) {
+                                  setSelectedFeishuSources((prev) => prev.some((item) => item.id === g.id)
+                                    ? prev.filter((item) => item.id !== g.id) : [...prev, g]);
+                                  return;
+                                }
+                                setSelectingGroup(true);
+                                void handleSelectConnectedGroup(g)
+                                  .catch(() => setConnectorError('群聊关联失败，请确认 Bot 已入群且该群未被占用。'))
+                                  .finally(() => setSelectingGroup(false));
+                              }}
                               style={{
                                 borderColor: 'var(--se-divider)',
-                                backgroundColor: isCurrentPrimary
+                                backgroundColor: isCurrentPrimary || isSelectedSource
                                   ? 'var(--se-row-active)'
                                   : undefined,
                               }}
@@ -2339,7 +2587,8 @@ export function TeamPage() {
                                   <div className="text-[11px] text-tertiary">跨项目群</div>
                                 )}
                               </div>
-                              <span className="shrink-0 text-[11.5px] text-tertiary">
+                              <span className="flex shrink-0 items-center gap-2 text-[11.5px] text-tertiary">
+                                {isSelectedSource && <Check className="size-[14px] text-primary" />}
                                 {boundToOther
                                   ? `已绑定 · ${boundToOther.name}`
                                   : alreadyAdded
@@ -2355,8 +2604,29 @@ export function TeamPage() {
                     </div>
                   )}
 
+                  {isFeishuSourcePicker && (
+                    <div className="flex justify-end">
+                      <Button
+                        variant="solid"
+                        color="primary"
+                        size="sm"
+                        pill={false}
+                        disabled={!selectedSources.length || selectingGroup}
+                        onClick={() => {
+                          setSelectingGroup(true);
+                          setConnectorError('');
+                          void handleAddDataSources(selectedSources.map(groupDataSource))
+                            .catch(() => setConnectorError('数据来源保存失败，请检查群聊权限后重试。'))
+                            .finally(() => setSelectingGroup(false));
+                        }}
+                      >
+                        添加来源{selectedSources.length ? `（${selectedSources.length}）` : ''}
+                      </Button>
+                    </div>
+                  )}
+
                   {/* 预留模拟回调输入：支持直接填入任意外部/内部新群名 */}
-                  <div className="flex items-center gap-2">
+                  {!isFeishuPicker && <div className="flex items-center gap-2">
                     <div className="min-w-0 flex-1">
                       <Input
                         size="md"
@@ -2385,7 +2655,7 @@ export function TeamPage() {
                     >
                       确认
                     </Button>
-                  </div>
+                  </div>}
                 </div>
               )}
             </div>

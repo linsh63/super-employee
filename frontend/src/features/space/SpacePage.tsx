@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { Avatar } from '@openai/apps-sdk-ui/components/Avatar';
 import { Badge } from '@openai/apps-sdk-ui/components/Badge';
@@ -114,6 +115,13 @@ function triggerMarkdownDownload(item: SpaceItem) {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+function withSpeakerNames(text: string, names?: Record<string, string>): string {
+  if (!names) return text;
+  return text.replace(/^(\[[^\]\r\n]+\][ \t]*)([a-z0-9_-]+)([：:])/gim,
+    (original, timestamp: string, speaker: string, separator: string) =>
+      Object.hasOwn(names, speaker) ? timestamp + names[speaker] + separator : original);
 }
 
 function normalizeLocateText(text: string): string {
@@ -310,6 +318,9 @@ export function SpacePage() {
   } | null>(null);
   const [pickerDraft, setPickerDraft] = useState<string[]>([]);
   const [pickerSearch, setPickerSearch] = useState('');
+  const [originScopeNotice, setOriginScopeNotice] = useState<string | null>(null);
+  const originScopeNoticeTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(originScopeNoticeTimer.current), []);
   const [deletingItem, setDeletingItem] = useState<{ id: string; title: string } | null>(null);
 
   // 详情页标题实时编辑与自动保存状态
@@ -322,6 +333,8 @@ export function SpacePage() {
   const renameModalInputRef = useRef<HTMLInputElement>(null);
   const pickerSearchInputRef = useRef<HTMLInputElement>(null);
   const readonlyContentRef = useRef<HTMLDivElement>(null);
+  const listScrollRef = useRef<HTMLDivElement>(null);
+  const listReturnPosition = useRef<{ teamId: string | undefined; top: number } | null>(null);
 
   // 若从 Chat 跨团队引用跳转查看原文，自动切到目标条目所在的团队
   useEffect(() => {
@@ -411,6 +424,13 @@ export function SpacePage() {
     [items, activeItemId],
   );
 
+  useLayoutEffect(() => {
+    const position = listReturnPosition.current;
+    if (activeItem || !listScrollRef.current || !position) return;
+    listReturnPosition.current = null;
+    if (position.teamId === spaceTeamId) listScrollRef.current.scrollTop = position.top;
+  }, [activeItem, spaceTeamId]);
+
   const activeLocateSnippet =
     activeItem && locateTarget && resolveSpaceItem([activeItem], locateTarget.itemId)
       ? locateTarget.snippet
@@ -431,12 +451,14 @@ export function SpacePage() {
 
   // 用户手动切到别的视图或文件时清理引用定位高亮
   const handleSelectAllView = () => {
+    listReturnPosition.current = null;
     clearLocateTarget();
     selectAllView();
     closeMobileDrawer();
   };
 
   const handleToggleSidebarFilter = (scope: SpaceTagScope, name: string) => {
+    listReturnPosition.current = null;
     clearLocateTarget();
     if (scope === 'personal') {
       toggleTagFilter(name);
@@ -447,6 +469,9 @@ export function SpacePage() {
   };
 
   const handleOpenItemManually = (itemId: string) => {
+    if (listScrollRef.current) {
+      listReturnPosition.current = { teamId: spaceTeamId, top: listScrollRef.current.scrollTop };
+    }
     clearLocateTarget();
     openItem(itemId);
   };
@@ -464,7 +489,7 @@ export function SpacePage() {
       if (readonlyContentRef.current) {
         cleanupHighlight = locateAndHighlightReadonlyText(
           readonlyContentRef.current,
-          activeLocateSnippet,
+          withSpeakerNames(activeLocateSnippet, activeItem.speakerNames),
           clearLocateTarget,
         );
       }
@@ -473,7 +498,8 @@ export function SpacePage() {
       window.cancelAnimationFrame(raf);
       cleanupHighlight?.();
     };
-  }, [activeItem?.id, activeItem?.type, activeItem?.editable, activeLocateSnippet, locateTarget?.nonce]);
+  }, [activeItem?.id, activeItem?.type, activeItem?.editable, activeItem?.speakerNames,
+    activeLocateSnippet, locateTarget?.nonce]);
 
   // Esc 关闭模态框
   useEffect(() => {
@@ -515,6 +541,7 @@ export function SpacePage() {
     () => (pickerModal ? items.find((it) => it.id === pickerModal.itemId) ?? null : null),
     [items, pickerModal],
   );
+  const originScopeTag = pickerModal?.mode === 'project' ? pickerItem?.originScopeTag : undefined;
 
   /** 可选 Project 列表：队长/管理员可选部门内全部项目，普通成员仅包含其参与的项目 */
   const selectableProjects = useMemo(() => {
@@ -643,6 +670,12 @@ export function SpacePage() {
   };
 
   const togglePickerOption = (name: string) => {
+    if (name === originScopeTag) {
+      window.clearTimeout(originScopeNoticeTimer.current);
+      setOriginScopeNotice(`「${name}」是原始项目，不能取消。`);
+      originScopeNoticeTimer.current = window.setTimeout(() => setOriginScopeNotice(null), 3000);
+      return;
+    }
     setPickerDraft((prev) =>
       prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name],
     );
@@ -664,6 +697,7 @@ export function SpacePage() {
     setPickerModal(null);
     setPickerSearch('');
     if (mode === 'project') {
+      if (originScopeTag && !finalList.includes(originScopeTag)) finalList.push(originScopeTag);
       void updateItemTags(itemId, { tags: finalList });
     } else {
       void updateItemTags(itemId, { personalTags: finalList });
@@ -1211,19 +1245,21 @@ export function SpacePage() {
                               )}
                               <span>{proj}</span>
                             </button>
-                            <button
-                              type="button"
-                              aria-label={`移除可见范围 ${proj}`}
-                              title={`移除 ${proj}`}
-                              onClick={() =>
-                                void updateItemTags(activeItem.id, {
-                                  tags: activeItem.tags.filter((t) => t !== proj),
-                                })
-                              }
-                              className="flex size-4 items-center justify-center rounded-full text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
-                            >
-                              <CloseBold className="size-[9px]" />
-                            </button>
+                            {activeItem.assignable !== false && proj !== activeItem.originScopeTag && (
+                              <button
+                                type="button"
+                                aria-label={`移除可见范围 ${proj}`}
+                                title={`移除 ${proj}`}
+                                onClick={() =>
+                                  void updateItemTags(activeItem.id, {
+                                    tags: activeItem.tags.filter((t) => t !== proj),
+                                  })
+                                }
+                                className="flex size-4 items-center justify-center rounded-full text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                              >
+                                <CloseBold className="size-[9px]" />
+                              </button>
+                            )}
                           </span>
                         ))}
 
@@ -1313,7 +1349,16 @@ export function SpacePage() {
                     ref={readonlyContentRef}
                     className="text-[15px] leading-[1.8] text-primary"
                   >
-                    <Markdown>{activeItem.content}</Markdown>
+                    {activeItem.messageHeader && (
+                      <div className="mb-1 text-[13px] text-secondary">
+                        <time dateTime={activeItem.messageHeader.sentAt}>
+                          {activeItem.messageHeader.sentAt.slice(0, 19).replace('T', ' ')}
+                        </time>
+                        {' · '}
+                        <span className="font-medium">{activeItem.messageHeader.author}</span>
+                      </div>
+                    )}
+                    <Markdown>{withSpeakerNames(activeItem.content, activeItem.speakerNames)}</Markdown>
                   </div>
                 )}
               </div>
@@ -1321,7 +1366,7 @@ export function SpacePage() {
           </>
         ) : (
           /* ===================== 团队空间列表 / 网格页 ===================== */
-          <div className="flex-1 overflow-y-auto">
+          <div ref={listScrollRef} className="flex-1 overflow-y-auto">
             <div className="mx-auto w-full max-w-[1040px] px-6 pt-8 pb-12 sm:px-10">
               {/* 顶栏：视图标题 + Search + Create ⌄ */}
               <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1657,14 +1702,16 @@ export function SpacePage() {
 
                         {/* 右侧：贡献者 / 自动同步来源 + 更多菜单 */}
                         <div className="flex shrink-0 items-center gap-3">
-                          <div className="hidden min-w-[116px] items-center gap-2 sm:flex">
-                            <Avatar
-                              name={item.authorAvatarText}
-                              size={22}
-                              variant="solid"
-                              color={item.authorAvatarColor}
-                            />
-                            <span className="truncate text-[13px] text-secondary">
+                          <div className="hidden w-[116px] shrink-0 items-center gap-2 sm:flex">
+                            <div className="shrink-0">
+                              <Avatar
+                                name={item.authorAvatarText}
+                                size={22}
+                                variant="solid"
+                                color={item.authorAvatarColor}
+                              />
+                            </div>
+                            <span title={item.authorName} className="min-w-0 truncate text-[13px] text-secondary">
                               {item.authorName}
                             </span>
                           </div>
@@ -1956,6 +2003,20 @@ export function SpacePage() {
             </div>
           </div>
         </div>
+      )}
+
+      {originScopeNotice && createPortal(
+        <div
+          role="status"
+          style={{
+            backgroundColor: 'var(--color-background-danger-soft-alpha)',
+            color: 'var(--color-text-danger-soft)',
+          }}
+          className="pointer-events-none fixed top-6 left-1/2 z-[100] w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-[10px] px-4 py-2 text-center text-[13px] backdrop-blur-md"
+        >
+          {originScopeNotice}
+        </div>,
+        document.body,
       )}
 
       {/* 可见范围 / 管理标签独立可搜索滚动选择弹窗 */}
