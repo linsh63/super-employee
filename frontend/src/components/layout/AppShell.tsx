@@ -10,6 +10,7 @@ import {
   Home,
   Logout,
   Moon,
+  RobotHead,
   Sidebar,
   Sun,
 } from '@openai/apps-sdk-ui/components/Icon';
@@ -60,6 +61,18 @@ function SpaceFilledIcon({ className }: { className?: string }) {
       <path
         opacity="0.55"
         d="M4.5 8.25a.75.75 0 0 0-1.5 0v10.25A3.25 3.25 0 0 0 6.25 21.75h7.25a.75.75 0 0 0 0-1.5H6.25a1.75 1.75 0 0 1-1.75-1.75V8.25Z"
+      />
+    </svg>
+  );
+}
+
+function BotFilledIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M12 2.00009C12.5523 2.00009 13 2.44781 13 3.00009V4.00009H18.5C20.1569 4.00009 21.5 5.34324 21.5 7.00009V9.26766C22.0978 9.61347 22.5 10.2598 22.5 11.0001V12.0001C22.5 12.7404 22.0978 13.3867 21.5 13.7325V15.0001C21.5 17.7615 19.2614 20.0001 16.5 20.0001H7.5C4.73858 20.0001 2.5 17.7615 2.5 15.0001V13.7325C1.9022 13.3867 1.5 12.7404 1.5 12.0001V11.0001C1.5 10.2598 1.9022 9.61347 2.5 9.26766V7.00009C2.5 5.34324 3.84315 4.00009 5.5 4.00009H11V3.00009C11 2.44781 11.4477 2.00009 12 2.00009ZM10 10.0001C10 10.8285 9.32843 11.5001 8.5 11.5001C7.67157 11.5001 7 10.8285 7 10.0001C7 9.17166 7.67157 8.50009 8.5 8.50009C9.32843 8.50009 10 9.17166 10 10.0001ZM17 10.0001C17 10.8285 16.3284 11.5001 15.5 11.5001C14.6716 11.5001 14 10.8285 14 10.0001C14 9.17166 14.6716 8.50009 15.5 8.50009C16.3284 8.50009 17 9.17166 17 10.0001ZM9.07751 14.1141C9.29069 13.6046 9.87653 13.3644 10.386 13.5776C11.5253 14.0543 12.4747 14.0543 13.614 13.5776C14.1235 13.3644 14.7093 13.6046 14.9225 14.1141C15.1357 14.6236 14.8955 15.2094 14.386 15.4226C12.7528 16.106 11.2472 16.106 9.61399 15.4226C9.10451 15.2094 8.86432 14.6236 9.07751 14.1141Z"
       />
     </svg>
   );
@@ -164,6 +177,24 @@ export function AppShell() {
                   <GroupFilled className="size-[18px]" />
                 ) : (
                   <Group className="size-[18px]" />
+                )
+              }
+            </NavLink>
+
+            <NavLink
+              to="/bot"
+              title="SuperEmployee (Bot)"
+              className="flex size-9 items-center justify-center rounded-[10px] transition-colors"
+              style={({ isActive }) => ({
+                backgroundColor: isActive ? 'var(--se-rail-active)' : 'transparent',
+                color: isActive ? 'var(--color-text)' : 'var(--color-text-secondary)',
+              })}
+            >
+              {({ isActive }) =>
+                isActive ? (
+                  <BotFilledIcon className="size-[18px]" />
+                ) : (
+                  <RobotHead className="size-[18px]" />
                 )
               }
             </NavLink>

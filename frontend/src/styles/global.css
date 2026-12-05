@@ -21,6 +21,8 @@
   --se-popover-card-bg: rgba(36, 38, 42, 0.94);
   --se-popover-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   --se-link-color: #62a4fa;
+  --se-switch-on: #30d158;
+  --se-switch-off: rgba(255, 255, 255, 0.16);
 
   /* Chat 横向时间线语义色（Dark） */
   --se-tl-surface: #141517;
@@ -64,6 +66,8 @@
   --se-popover-card-bg: rgba(255, 255, 255, 0.96);
   --se-popover-shadow: 0 10px 28px rgba(0, 0, 0, 0.12);
   --se-link-color: #1962d1;
+  --se-switch-on: #34c759;
+  --se-switch-off: rgba(120, 120, 128, 0.24);
 
   /* Chat 横向时间线语义色（Light） */
   --se-tl-surface: #fafafa;
