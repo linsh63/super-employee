@@ -180,6 +180,10 @@ function projectCreationReason(error: string | null): string {
     case 'group_already_bound': return '所选主群已关联其他项目，请更换群聊。';
     case 'feishu_source_requires_separate_group': return '已有专属项目群不能作为额外来源，请更换来源群。';
     case 'feishu_group_not_verified': return '无法核验群成员，请确认你与 SuperEmployee 都在该群。';
+    case 'source_not_visible': return '该来源已不在当前可见列表中，请刷新后重新选择。';
+    case 'source_add_only': return '普通成员可以添加来源，移除或修改已有来源需要管理员操作。';
+    case 'verified_source_required': return '请选择当前链路中可核验的飞书群聊、会议或妙记。';
+    case 'source_configuration_changed': return '来源配置已更新，请刷新后重试。';
     case 'dedicated_group_required': return '所选群为协作群，请选择一个专属主群。';
     case 'feishu_unavailable':
     case 'feishu_group_lookup_failed': return '飞书接口暂时不可用，请稍后重试。';
@@ -418,7 +422,7 @@ export function TeamPage() {
 
   useEffect(() => {
     const listGroups = services.core.team.listFeishuGroups;
-    if (!isAdmin || !feishuTeamId || !listGroups) return;
+    if (!currentRole || !feishuTeamId || !listGroups) return;
     const teamId = feishuTeamId;
     let disposed = false;
     let busy = false;
@@ -448,11 +452,11 @@ export function TeamPage() {
       window.clearInterval(timer);
       window.removeEventListener('focus', refresh);
     };
-  }, [feishuTeamId, isAdmin, isFeishuPicker]);
+  }, [feishuTeamId, currentRole, isFeishuPicker]);
 
   useEffect(() => {
     const listMeetings = services.core.team.listFeishuCalendarMeetings;
-    if (!isAdmin || !feishuTeamId || !listMeetings) return;
+    if (!currentRole || !feishuTeamId || !listMeetings) return;
     const teamId = feishuTeamId;
     let disposed = false;
     let loading = false;
@@ -476,7 +480,7 @@ export function TeamPage() {
       window.clearInterval(timer);
       window.removeEventListener('focus', refresh);
     };
-  }, [feishuTeamId, isAdmin, isFeishuCalendarPicker]);
+  }, [feishuTeamId, currentRole, isFeishuCalendarPicker]);
 
   const myVisibleProjectSet = useMemo(() => {
     if (!activeTeam || !currentUser) return new Set<string>();
@@ -731,7 +735,7 @@ export function TeamPage() {
       const teamId = activeTeam.id;
       const keys = new Set(existing.map((source) => source.externalRefId ?? source.id));
       const additions = append([], sources).filter((source) => !keys.has(source.externalRefId ?? source.id));
-      if (queueSources && additions.some((source) => source.kind === 'group_chat' && source.provider === 'feishu')) {
+      if (queueSources && (!isAdmin || additions.some((source) => source.kind === 'group_chat' && source.provider === 'feishu'))) {
         const job = await queueSources(teamId, projectId,
           additions.map(({ customGroup: _custom, ...source }) => source),
           additions.flatMap(({ customGroup }) => customGroup ? [customGroup] : []));
@@ -1175,6 +1179,7 @@ export function TeamPage() {
   const canViewProjectSpace = Boolean(
     selectedProject && myVisibleProjectSet.has(selectedProject.name),
   );
+  const canAddProjectSources = isAdmin || (canViewProjectSpace && Boolean(services.core.team.queueProjectSources));
 
   return (
     <div className="relative flex h-full w-full overflow-hidden">
@@ -1786,7 +1791,7 @@ export function TeamPage() {
                 </span>
               </div>
 
-              {isAdmin && (
+              {canAddProjectSources && (
                 <Button
                   variant="soft"
                   color="secondary"
@@ -2552,7 +2557,8 @@ export function TeamPage() {
                 </div>
               ) : groupConnector.sourceKind === 'meeting' && !meetingProvider ? (
                 <div className="mt-3 space-y-1.5">
-                  {PLACEHOLDER_SOURCE_PROVIDERS.meeting.map((provider) => (
+                  {PLACEHOLDER_SOURCE_PROVIDERS.meeting.filter((provider) => isAdmin
+                    || provider.provider === 'feishu_meeting' || provider.provider === 'feishu_minutes').map((provider) => (
                     <button
                       key={provider.provider}
                       type="button"
@@ -2592,7 +2598,7 @@ export function TeamPage() {
                       }),
                     });
                   }
-                  if (isFeishuMeeting) {
+                  if (isFeishuMeeting && isAdmin) {
                     for (const project of activeTeam.projects) {
                       for (const source of project.dataSources ?? []) {
                         const reference = source.externalRefId;
@@ -2771,7 +2777,7 @@ export function TeamPage() {
               ) : !activeChannel ? (
                 /* 群聊渠道选择（跨软件 / 非跨软件扩展入口） */
                 <div className="mt-3 space-y-1.5">
-                  {GROUP_CONNECTOR_CHANNELS.map((ch) => (
+                  {GROUP_CONNECTOR_CHANNELS.filter((ch) => isAdmin || ch.platform === 'feishu').map((ch) => (
                     <button
                       key={ch.platform}
                       type="button"
