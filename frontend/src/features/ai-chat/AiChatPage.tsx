@@ -27,6 +27,7 @@ import { Menu } from '@openai/apps-sdk-ui/components/Menu';
 import { ChatTimeline } from '@/features/ai-chat/ChatTimeline';
 import { CitedAnswer } from '@/features/ai-chat/CitedAnswer';
 import { AnswerProgress } from '@/features/ai-chat/AnswerProgress';
+import { services } from '@/services/registry';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useChatStore } from '@/stores/useChatStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
@@ -50,8 +51,11 @@ export function AiChatPage() {
   const navigate = useNavigate();
   const currentUser = useAuthStore((s) => s.currentUser);
   const {
-    sessions,
+    sessions: storedSessions,
     activeSessionId,
+    loadedForUserId,
+    loadedForTeamId,
+    historyStatus,
     loadSessions,
     selectSession,
     startNewChat,
@@ -95,11 +99,28 @@ export function AiChatPage() {
   const renameInputRef = useRef<HTMLInputElement>(null);
 
   const activeTeamId = useTeamStore((state) => state.activeTeamId);
+  const teamUserId = useTeamStore((state) => state.loadedForUserId);
+  const teamLoadFailed = useTeamStore((state) => state.loadFailedForUserId);
+  const loadTeams = useTeamStore((state) => state.loadTeams);
+  const userId = currentUser?.id;
+  const scoped = services.mode === 'api';
+  const teamReady = !scoped || teamUserId === userId;
+  const currentHistory = loadedForUserId === userId && loadedForTeamId === (scoped ? activeTeamId : null);
+  const historyFailed = teamLoadFailed === userId || (currentHistory && historyStatus === 'error');
+  const historyLoading = !historyFailed && (!teamReady || !currentHistory || historyStatus === 'loading');
+  const sessions = useMemo(() => currentHistory && teamReady ? storedSessions : [], [currentHistory, teamReady, storedSessions]);
+  const canSend = !historyLoading && !historyFailed && (!scoped || Boolean(activeTeamId));
   useEffect(() => {
-    if (currentUser) {
-      void loadSessions(currentUser.id, activeTeamId ?? undefined);
+    if (userId && teamReady) {
+      void loadSessions(userId, activeTeamId ?? undefined);
     }
-  }, [currentUser, activeTeamId, loadSessions]);
+  }, [userId, teamReady, activeTeamId, loadSessions]);
+
+  const retryHistory = () => {
+    if (!userId) return;
+    if (!teamReady) void loadTeams(userId).catch(console.warn);
+    else void loadSessions(userId, activeTeamId ?? undefined);
+  };
 
   const filteredSessions = useMemo(() => {
     const keyword = searchQuery.trim().toLowerCase();
@@ -200,7 +221,7 @@ export function AiChatPage() {
 
   const handleSend = () => {
     const text = draft.trim();
-    if (!text || !currentUser) return;
+    if (!text || !currentUser || !canSend) return;
     setDraft('');
     void sendMessage(currentUser.id, text);
   };
@@ -356,9 +377,14 @@ export function AiChatPage() {
 
       {/* 历史会话列表 */}
       <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-4">
-        {filteredSessions.length === 0 ? (
+        {historyLoading || historyFailed ? (
+          <div role="status" className="px-2.5 py-6 text-center text-[12.5px] text-tertiary">
+            {historyFailed ? <button type="button" onClick={retryHistory} className="hover:underline">会话加载失败，点击重试</button>
+              : '正在加载会话…'}
+          </div>
+        ) : filteredSessions.length === 0 ? (
           <div className="px-2.5 py-6 text-center text-[12.5px] text-tertiary">
-            未找到匹配会话
+            {searchQuery.trim() ? '未找到匹配会话' : '暂无历史会话'}
           </div>
         ) : (
           filteredSessions.map((session) => {
@@ -660,7 +686,12 @@ export function AiChatPage() {
         {/* 主体内容行：聊天列在左侧 flex-1 居中，宽屏时 Sources 始终靠最右侧停靠 */}
         <div className="relative flex min-h-0 flex-1 overflow-hidden">
           <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            {activeSession ? (
+            {historyLoading || historyFailed ? (
+              <div className="flex flex-1 items-center justify-center text-[14px] text-tertiary">
+                {historyFailed ? <button type="button" onClick={retryHistory} className="hover:underline">会话加载失败，点击重试</button>
+                  : <span role="status">正在加载会话…</span>}
+              </div>
+            ) : activeSession ? (
               <>
               <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 pt-2 pb-6 sm:px-6">
                 <div className="mx-auto flex w-full max-w-[700px] flex-col gap-6">
@@ -894,7 +925,7 @@ export function AiChatPage() {
                     size="md"
                     uniform
                     pill
-                    disabled={!draft.trim()}
+                    disabled={!draft.trim() || !canSend}
                     aria-label="发送"
                     onClick={handleSend}
                     className="shrink-0"
@@ -939,7 +970,7 @@ export function AiChatPage() {
                     size="md"
                     uniform
                     pill
-                    disabled={!draft.trim()}
+                    disabled={!draft.trim() || !canSend}
                     aria-label="发送"
                     onClick={handleSend}
                     className="shrink-0"

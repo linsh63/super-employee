@@ -238,12 +238,17 @@ export function SpacePage() {
   const teams = useTeamStore((s) => s.teams);
   const activeTeamId = useTeamStore((s) => s.activeTeamId);
   const selectTeam = useTeamStore((s) => s.selectTeam);
+  const teamUserId = useTeamStore((s) => s.loadedForUserId);
+  const teamLoadFailed = useTeamStore((s) => s.loadFailedForUserId);
+  const loadTeams = useTeamStore((s) => s.loadTeams);
   const {
     items,
     projects,
     personalTags,
     loadedForUserId,
     loadedForTeamId,
+    tagScope,
+    loadFailure,
     selectedProject,
     selectedTag,
     activeItemId,
@@ -271,10 +276,19 @@ export function SpacePage() {
     deleteItem,
   } = useSpaceStore();
 
-  const activeTeam = useMemo(
-    () => teams.find((t) => t.id === activeTeamId) ?? teams[0] ?? null,
-    [teams, activeTeamId],
-  );
+  const spaceUserId = currentUser?.id;
+  const teamsReady = teamUserId === spaceUserId;
+  const activeTeam = teamsReady ? teams.find((team) => team.id === activeTeamId) ?? null : null;
+  const spaceTeamId = activeTeam?.id;
+  const spaceReady = Boolean(spaceTeamId && loadedForTeamId === spaceTeamId && loadedForUserId === spaceUserId);
+  const tagsReady = Boolean(spaceTeamId && tagScope?.teamId === spaceTeamId && tagScope.userId === spaceUserId);
+  const spaceFailed = teamLoadFailed === spaceUserId || Boolean(loadFailure && loadFailure.teamId === spaceTeamId && loadFailure.userId === spaceUserId);
+  const spaceLoading = !spaceFailed && (!teamsReady || (Boolean(spaceTeamId) && !spaceReady));
+  const retrySpace = () => {
+    if (!spaceUserId) return;
+    if (!teamsReady) void loadTeams(spaceUserId).catch(console.warn);
+    else if (spaceTeamId) void loadSpace(spaceUserId, spaceTeamId).catch(console.warn);
+  };
 
   const {
     isNarrow,
@@ -356,26 +370,17 @@ export function SpacePage() {
   }, [locateTarget, activeTeam, teams, selectTeam]);
 
   useEffect(() => {
-    if (
-      !services.core.space.revision &&
-      currentUser &&
-      activeTeam &&
-      (loadedForUserId !== currentUser.id || loadedForTeamId !== activeTeam.id)
-    ) {
-      void loadSpace(currentUser.id, activeTeam.id);
-    }
-  }, [currentUser, activeTeam, loadedForUserId, loadedForTeamId, loadSpace]);
-
-  const spaceUserId = currentUser?.id;
-  const spaceTeamId = activeTeam?.id;
-  useEffect(() => {
     const getRevision = services.core.space.revision;
-    if (!getRevision || !spaceUserId || !spaceTeamId) return;
+    if (!spaceUserId || !spaceTeamId) return;
     const userId = spaceUserId;
     const teamId = spaceTeamId;
     let stopped = false;
-    let busy = false;
+    let busy = true;
     let lastRevision: number | null = null;
+    void loadSpace(userId, teamId)
+      .catch((error) => { if (!stopped) console.warn('Unable to load Space', error); })
+      .finally(() => { busy = false; });
+    if (!getRevision) return () => { stopped = true; };
     const refresh = async () => {
       if (stopped || busy || document.hidden) return;
       busy = true;
@@ -391,7 +396,6 @@ export function SpacePage() {
         busy = false;
       }
     };
-    void refresh();
     const timer = window.setInterval(() => void refresh(), 4000);
     document.addEventListener('visibilitychange', refresh);
     return () => {
@@ -404,7 +408,7 @@ export function SpacePage() {
   // 兼容直接通过 URL /space?item=<id>&locate=<snippet> 打开（写入全局 Store，避免 StrictMode 丢失状态）
   useEffect(() => {
     const requestedItemId = searchParams.get('item');
-    if (!requestedItemId || items.length === 0) return;
+    if (!spaceReady || !requestedItemId || items.length === 0) return;
     if (resolveSpaceItem(items, requestedItemId)) {
       const requestedLocate = searchParams.get('locate')?.trim() ?? '';
       if (requestedLocate) {
@@ -417,11 +421,11 @@ export function SpacePage() {
       next.delete('locate');
       setSearchParams(next, { replace: true });
     }
-  }, [searchParams, items, openItem, openItemWithLocate, setSearchParams]);
+  }, [searchParams, items, spaceReady, openItem, openItemWithLocate, setSearchParams]);
 
   const activeItem = useMemo(
-    () => items.find((it) => it.id === activeItemId) ?? null,
-    [items, activeItemId],
+    () => spaceReady ? items.find((it) => it.id === activeItemId) ?? null : null,
+    [items, activeItemId, spaceReady],
   );
 
   useLayoutEffect(() => {
@@ -517,6 +521,7 @@ export function SpacePage() {
   }, [deletingItem, deletingTagTarget, renamingTarget, pickerModal]);
 
   const filteredItems = useMemo(() => {
+    if (!spaceReady) return [];
     const kw = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
       if (selectedProject && !item.tags.includes(selectedProject)) {
@@ -535,7 +540,7 @@ export function SpacePage() {
         item.personalTags.some((t) => t.toLowerCase().includes(kw))
       );
     });
-  }, [items, selectedProject, selectedTag, typeFilter, sourceFilter, searchQuery]);
+  }, [items, spaceReady, selectedProject, selectedTag, typeFilter, sourceFilter, searchQuery]);
 
   const pickerItem = useMemo(
     () => (pickerModal ? items.find((it) => it.id === pickerModal.itemId) ?? null : null),
@@ -743,6 +748,7 @@ export function SpacePage() {
             <button
               type="button"
               aria-label="新建 Tag"
+              disabled={!spaceReady}
               title="新建 Tag"
               onClick={() => {
                 setAddingTagScope('personal');
@@ -832,7 +838,11 @@ export function SpacePage() {
 
           {tagList.length === 0 && !isAddingHere ? (
             <div className="px-2.5 py-1.5 text-[12px] text-tertiary">
-              {isPersonal ? '点击 + 新建 Tag' : '暂未加入项目权限群'}
+              {!tagsReady && spaceFailed ? (
+                <button type="button" onClick={retrySpace} className="hover:underline">加载失败，点击重试</button>
+              ) : !tagsReady && (!teamsReady || spaceTeamId) ? (
+                <span role="status">{isPersonal ? '正在加载标签…' : '正在加载项目…'}</span>
+              ) : isPersonal ? '点击 + 新建 Tag' : '暂未加入项目权限群'}
             </div>
           ) : (
             tagList.map((tag) => {
@@ -898,7 +908,7 @@ export function SpacePage() {
                     <span className="truncate">{tag}</span>
                   </button>
 
-                  {isPersonal && (
+                  {isPersonal && spaceReady && (
                     <div
                       className={`mr-1.5 flex size-7 shrink-0 items-center justify-center transition-opacity ${
                         isMenuOpen
@@ -1006,8 +1016,8 @@ export function SpacePage() {
 
       {/* 滚动区域：Project（只读权限筛选）与 Tag（个人标签） */}
       <div className="flex-1 overflow-y-auto pb-4">
-        {renderSidebarTagSection('team', 'Project', projects)}
-        {renderSidebarTagSection('personal', 'Tag', personalTags)}
+        {renderSidebarTagSection('team', 'Project', tagsReady ? projects : [])}
+        {renderSidebarTagSection('personal', 'Tag', tagsReady ? personalTags : [])}
       </div>
     </div>
   );
@@ -1620,10 +1630,12 @@ export function SpacePage() {
                   style={{ borderColor: 'var(--se-divider)' }}
                   className="mt-8 rounded-[16px] border border-dashed py-14 text-center"
                 >
-                  <p className="text-[14px] text-secondary">当前筛选条件下暂无内容</p>
-                  <p className="mt-1 text-[12.5px] text-tertiary">
+                  {spaceLoading ? <p role="status" className="text-[14px] text-secondary">正在加载资料…</p>
+                    : spaceFailed && !spaceReady ? <button type="button" onClick={retrySpace} className="text-[14px] text-secondary hover:underline">资料加载失败，点击重试</button>
+                    : <p className="text-[14px] text-secondary">当前筛选条件下暂无内容</p>}
+                  {!spaceLoading && !(spaceFailed && !spaceReady) && <p className="mt-1 text-[12.5px] text-tertiary">
                     可以调整搜索词、切换分类，或点击右上角 Create 新建与上传文档
-                  </p>
+                  </p>}
                 </div>
               ) : viewMode === 'list' ? (
                 <div>

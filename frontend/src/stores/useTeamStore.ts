@@ -62,6 +62,7 @@ interface TeamState {
   teams: TeamWorkspace[];
   activeTeamId: string | null;
   loadedForUserId: string | null;
+  loadFailedForUserId: string | null;
 
   loadTeams: (userId: string) => Promise<void>;
   selectTeam: (teamId: string) => void;
@@ -115,10 +116,18 @@ export const useTeamStore = create<TeamState>((set, get) => ({
   teams: [],
   activeTeamId: null,
   loadedForUserId: null,
+  loadFailedForUserId: null,
 
   async loadTeams(userId) {
     const sequence = ++teamLoadSequence;
-    const teams = await services.core.team.listTeams(userId);
+    set({ loadFailedForUserId: null });
+    let teams: TeamWorkspace[];
+    try {
+      teams = await services.core.team.listTeams(userId);
+    } catch (error) {
+      if (sequence === teamLoadSequence) set({ loadFailedForUserId: userId });
+      throw error;
+    }
     if (sequence !== teamLoadSequence) return;
     const currentActiveId = get().activeTeamId;
     const nextActiveId =

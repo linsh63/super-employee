@@ -89,6 +89,11 @@ export interface ProjectCreationRequest {
   error: string | null;
 }
 
+export interface FeishuCalendarDirectory {
+  status: 'ready' | 'permission_required' | 'calendar_access_required' | 'unavailable';
+  meetings: Array<{ meetingNumber: string; name: string; startsAt: string }>;
+}
+
 export interface ITeamService {
   listTeams(userId: string): Promise<TeamWorkspace[]>;
   listFeishuGroups?(teamId: string): Promise<{
@@ -96,6 +101,7 @@ export interface ITeamService {
     ready: boolean;
     groups: Array<{ id: string; groupName: string; memberCount: number; isMultiProject: boolean }>;
   }>;
+  listFeishuCalendarMeetings?(teamId: string): Promise<FeishuCalendarDirectory>;
   queueProject?(teamId: string, input: ProjectCreateInput): Promise<ProjectCreationRequest>;
   queueProjectSources?(teamId: string, projectId: string, sources: ProjectDataSource[],
     newExternalGroups: NewExternalGroupInput[]): Promise<ProjectCreationRequest>;

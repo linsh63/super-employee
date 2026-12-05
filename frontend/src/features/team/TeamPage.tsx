@@ -15,6 +15,7 @@ import {
   Folder,
   Link as LinkIcon,
   Plus,
+  Search,
   ShieldPerson,
   Trash,
   User,
@@ -30,7 +31,7 @@ import { useAuthStore } from '@/stores/useAuthStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
 import { useSpaceStore } from '@/stores/useSpaceStore';
 import { services } from '@/services/registry';
-import type { ITeamService, ProjectCreationRequest } from '@/services/contracts/core';
+import type { FeishuCalendarDirectory, ITeamService, ProjectCreationRequest } from '@/services/contracts/core';
 import {
   getMemberRole,
   getMemberVisibleProjectNames,
@@ -92,23 +93,31 @@ const DATA_SOURCE_KIND_META: Array<{
   subtitle: string;
 }> = [
   { kind: 'group_chat', label: '群聊', subtitle: '同步群内讨论记录' },
-  { kind: 'document', label: '文档', subtitle: '待对接外部文档与知识库' },
-  { kind: 'meeting', label: '会议', subtitle: '待对接会议纪要与转写' },
+  // { kind: 'document', label: '文档', subtitle: '待对接外部文档与知识库' },
+  { kind: 'meeting', label: '会议', subtitle: '绑定飞书会议或导入妙记' },
 ];
 
 const PLACEHOLDER_SOURCE_PROVIDERS: Record<
   Exclude<ProjectDataSourceKind, 'group_chat'>,
-  Array<{ provider: string; label: string }>
+  Array<{ provider: string; label: string; subtitle?: string }>
 > = {
   document: [
     { provider: 'feishu_doc', label: '飞书文档' },
     { provider: 'internal_doc', label: '内部文档' },
   ],
   meeting: [
-    { provider: 'feishu_minutes', label: '飞书妙记' },
-    { provider: 'tencent_meeting', label: '腾讯会议' },
+    { provider: 'feishu_meeting', label: '飞书会议', subtitle: '选择飞书日历中的视频会议' },
+    { provider: 'feishu_minutes', label: '飞书妙记', subtitle: '导入已结束会议的妙记' },
+    { provider: 'tencent_meeting', label: '腾讯会议', subtitle: '暂未接入自动同步' },
   ],
 };
+
+const FEISHU_CALENDAR_URL = 'https://applink.feishu.cn/client/calendar/view';
+
+function parseFeishuMinutesLink(value: string) {
+  const match = /^https:\/\/((?:[a-z0-9-]+\.)*(?:feishu\.cn|larksuite\.com|larkoffice\.com))\/minutes\/([a-z0-9]{8,100})\/?(?:[?#][^\s]*)?$/.exec(value.trim());
+  return match ? { url: `https://${match[1]}/minutes/${match[2]}`, token: match[2] } : null;
+}
 
 function DataSourceIcon({
   kind,
@@ -140,16 +149,16 @@ const GROUP_CONNECTOR_CHANNELS: Array<{
     platform: 'wechat',
     label: '企业微信群',
     platformLabel: '企微',
-    subtitle: '跨软件接入 · 企微授权选择群聊',
+    subtitle: '暂未接入自动同步',
     slotHint: '预留槽位：后续对接企业微信跨软件授权与选群流程，当前可选择或模拟新授权群聊。',
   },
-  {
-    platform: 'internal',
-    label: '内部 / 其他群聊',
-    platformLabel: '内部群',
-    subtitle: '非跨软件或自定义来源接入',
-    slotHint: '预留槽位：后续对接本软件或其他来源的群聊绑定流程，当前可直接输入群聊名称模拟。',
-  },
+  // {
+  //   platform: 'internal',
+  //   label: '内部 / 其他群聊',
+  //   platformLabel: '内部群',
+  //   subtitle: '非跨软件或自定义来源接入',
+  //   slotHint: '预留槽位：后续对接本软件或其他来源的群聊绑定流程，当前可直接输入群聊名称模拟。',
+  // },
 ];
 
 function roleLabel(role: TeamRole): string {
@@ -178,13 +187,57 @@ function projectCreationReason(error: string | null): string {
   }
 }
 
+function TeamListSearch({ label, searchLabel, query, onChange }: {
+  label: 'Member' | 'Project';
+  searchLabel: '搜索成员' | '搜索项目';
+  query: string | null;
+  onChange: (query: string | null) => void;
+}) {
+  const buttonClass = 'flex size-6 shrink-0 items-center justify-center rounded-md text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer';
+
+  return (
+    <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+      {query === null ? (
+        <>
+          <span className="text-[13px] font-medium text-tertiary">{label}</span>
+          <button type="button" aria-label={searchLabel} title={searchLabel} onClick={() => onChange('')} className={buttonClass}>
+            <Search className="size-[14px]" />
+          </button>
+        </>
+      ) : (
+        <>
+          <Search className="size-[13px] shrink-0 text-tertiary" />
+          <input
+            autoFocus
+            aria-label={searchLabel}
+            value={query}
+            onChange={(event) => onChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && !event.nativeEvent.isComposing) onChange(null);
+            }}
+            placeholder={`Search ${label.toLowerCase()}s`}
+            className="min-w-0 flex-1 bg-transparent text-[13px] text-primary outline-none placeholder:text-tertiary"
+          />
+          <button
+            type="button"
+            aria-label={`关闭${searchLabel}`}
+            onClick={() => onChange(null)}
+            className={buttonClass}
+          >
+            <CloseBold className="size-[12px]" />
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function TeamPage() {
   const navigate = useNavigate();
   const currentUser = useAuthStore((s) => s.currentUser);
   const {
     teams,
     activeTeamId,
-    loadedForUserId,
     loadTeams,
     updateMemberRole,
     removeMember,
@@ -206,6 +259,8 @@ export function TeamPage() {
   } = useLayoutStore();
 
   const [selection, setSelection] = useState<TeamSelection>(null);
+  const [memberQuery, setMemberQuery] = useState<string | null>(null);
+  const [projectQuery, setProjectQuery] = useState<string | null>(null);
   const [drillStack, setDrillStack] = useState<RightPaneView[]>([]);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
@@ -249,7 +304,9 @@ export function TeamPage() {
   const [feishuDirectory, setFeishuDirectory] = useState<(Awaited<ReturnType<NonNullable<ITeamService['listFeishuGroups']>>> & {
     teamId: string;
   }) | null>(null);
+  const [feishuCalendar, setFeishuCalendar] = useState<(FeishuCalendarDirectory & { teamId: string }) | null>(null);
   const [selectedFeishuSources, setSelectedFeishuSources] = useState<DraftGroupRef[]>([]);
+  const [selectedMeetingSources, setSelectedMeetingSources] = useState<ProjectDataSource[]>([]);
   const [directoryError, setDirectoryError] = useState('');
   const [connectorError, setConnectorError] = useState('');
   const [selectingGroup, setSelectingGroup] = useState(false);
@@ -260,23 +317,25 @@ export function TeamPage() {
   const prevSelectionRef = useRef<TeamSelection>(null);
   const projectListRef = useRef<HTMLDivElement>(null);
   const selectCreatedProject = useCallback((projectId: string) => {
+    setProjectQuery(null);
     setSelection({ kind: 'project', id: projectId });
     if (projectListRef.current) projectListRef.current.scrollTop = 0;
   }, []);
-
-  useEffect(() => {
-    if (currentUser && loadedForUserId !== currentUser.id) {
-      void loadTeams(currentUser.id);
-    }
-  }, [currentUser, loadedForUserId, loadTeams]);
 
   const activeTeam = useMemo(
     () => teams.find((t) => t.id === activeTeamId) ?? teams[0] ?? null,
     [teams, activeTeamId],
   );
 
+  useEffect(() => {
+    setMemberQuery(null);
+    setProjectQuery(null);
+  }, [activeTeam?.id, currentUser?.id]);
+
   const feishuTeamId = activeTeam?.id;
   const isFeishuPicker = groupConnector?.platform === 'feishu' && Boolean(services.core.team.listFeishuGroups);
+  const isFeishuCalendarPicker = groupConnector?.sourceKind === 'meeting' && groupConnector.provider === 'feishu_meeting'
+    && Boolean(services.core.team.listFeishuCalendarMeetings);
   const feishuGroups = feishuDirectory?.teamId === feishuTeamId ? feishuDirectory : null;
   const currentRole = getMemberRole(activeTeam, currentUser?.id);
   const isAdmin = isTeamAdminRole(currentRole);
@@ -391,6 +450,34 @@ export function TeamPage() {
     };
   }, [feishuTeamId, isAdmin, isFeishuPicker]);
 
+  useEffect(() => {
+    const listMeetings = services.core.team.listFeishuCalendarMeetings;
+    if (!isAdmin || !feishuTeamId || !listMeetings) return;
+    const teamId = feishuTeamId;
+    let disposed = false;
+    let loading = false;
+    const refresh = async () => {
+      if (loading) return;
+      loading = true;
+      try {
+        const directory = await listMeetings(teamId);
+        if (!disposed) setFeishuCalendar({ ...directory, teamId });
+      } catch {
+        if (!disposed) setFeishuCalendar({ teamId, status: 'unavailable', meetings: [] });
+      } finally {
+        loading = false;
+      }
+    };
+    void refresh();
+    const timer = isFeishuCalendarPicker ? window.setInterval(refresh, 5000) : undefined;
+    window.addEventListener('focus', refresh);
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [feishuTeamId, isAdmin, isFeishuCalendarPicker]);
+
   const myVisibleProjectSet = useMemo(() => {
     if (!activeTeam || !currentUser) return new Set<string>();
     return new Set(getMemberVisibleProjectNames(activeTeam, currentUser.id));
@@ -411,6 +498,11 @@ export function TeamPage() {
     const projects = isAdmin ? activeTeam.projects : activeTeam.projects.filter((p) => myVisibleProjectSet.has(p.name));
     return [...projects].reverse().sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
   }, [activeTeam, isAdmin, myVisibleProjectSet]);
+
+  const memberKeyword = memberQuery?.trim().toLowerCase() ?? '';
+  const projectKeyword = projectQuery?.trim().toLowerCase() ?? '';
+  const filteredMembers = orderedMembers.filter((member) => member.name.toLowerCase().includes(memberKeyword));
+  const filteredProjects = displayedProjects.filter((project) => project.name.toLowerCase().includes(projectKeyword));
 
   const groupBoundProjectMap = useMemo(() => {
     const map = new Map<string, TeamProject>();
@@ -486,12 +578,12 @@ export function TeamPage() {
         setRemovingMember(null);
         setEditingProject(null);
         setDeletingProject(null);
-        setGroupConnector(null);
+        if (!(selectingGroup && groupConnector?.sourceKind === 'meeting')) setGroupConnector(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [removingMember, editingProject, deletingProject, groupConnector]);
+  }, [removingMember, editingProject, deletingProject, groupConnector, selectingGroup]);
 
   const activeRightView: RightPaneView | null = useMemo(() => {
     if (selection?.kind === 'create_project') return null;
@@ -601,6 +693,7 @@ export function TeamPage() {
     const isPrimary = mode === 'create_primary' || mode === 'edit_primary';
     setCustomGroupNameDraft('');
     setConnectorError('');
+    setSelectedMeetingSources([]);
     const last = mode === 'edit_data_source' && selectedProject ? sourceUpdates[selectedProject.id] : undefined;
     setSelectedFeishuSources(last?.status === 'failed' ? last.sources.flatMap((source) => source.externalRefId ? [{
       id: source.externalRefId,
@@ -654,6 +747,45 @@ export function TeamPage() {
     setCustomGroupNameDraft('');
   };
   const handleAddDataSource = (source: DraftDataSource) => handleAddDataSources([source]);
+
+  const handleBindFeishuMeetings = async (sources: ProjectDataSource[]) => {
+    if (!sources.length || selectingGroup) return;
+    setSelectingGroup(true);
+    setConnectorError('');
+    try {
+      const batchId = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      await handleAddDataSources(sources.map((source, index) => ({ ...source, id: `ds_meeting_${batchId}_${index}` })));
+    } catch {
+      setConnectorError('会议来源保存失败，请检查项目权限后重试。');
+    } finally {
+      setSelectingGroup(false);
+    }
+  };
+
+  const handleSubmitFeishuMinutes = () => {
+    if (groupConnector?.provider !== 'feishu_minutes' || selectingGroup || !customGroupNameDraft.trim()) return;
+    const existing = groupConnector.mode === 'create_data_source' ? dataSourceDrafts : selectedProject?.dataSources ?? [];
+    const seen = new Set(existing.filter((source) => source.provider === 'feishu_minutes')
+      .map((source) => parseFeishuMinutesLink(source.externalRefId ?? source.name)?.token));
+    const sources: ProjectDataSource[] = [];
+    for (const [index, line] of customGroupNameDraft.split(/\r?\n/).entries()) {
+      if (!line.trim()) continue;
+      const link = parseFeishuMinutesLink(line);
+      if (!link) {
+        setConnectorError(`第 ${index + 1} 行需要填写有效的飞书妙记链接。`);
+        return;
+      }
+      if (seen.has(link.token)) continue;
+      seen.add(link.token);
+      sources.push({ id: link.token, kind: 'meeting', provider: 'feishu_minutes', providerLabel: '飞书妙记',
+        name: '飞书妙记', externalRefId: link.url });
+    }
+    if (!sources.length) {
+      setConnectorError('这些妙记已添加到当前项目。');
+      return;
+    }
+    void handleBindFeishuMeetings(sources);
+  };
 
   const groupDataSource = (group: DraftGroupRef): DraftDataSource => ({
     id: `ds_grp_${group.id}`,
@@ -888,13 +1020,13 @@ export function TeamPage() {
           style={{ borderColor: 'var(--se-divider)' }}
           className="flex min-h-0 flex-1 flex-col border-b"
         >
-          <div className="flex shrink-0 items-center justify-between px-4 pt-2 pb-1.5">
-            <span className="text-[13px] font-medium text-tertiary">Member</span>
+          <div className="shrink-0 px-4 pt-2 pb-1.5">
+            <TeamListSearch label="Member" searchLabel="搜索成员" query={memberQuery} onChange={setMemberQuery} />
           </div>
 
           <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto overscroll-contain px-2 pb-2.5">
-            {orderedMembers.length > 0 ? (
-              orderedMembers.map((member) => {
+            {filteredMembers.length > 0 ? (
+              filteredMembers.map((member) => {
                 const isSelected =
                   selection?.kind === 'member' && selection.id === member.userId;
                 const isSelf = member.userId === currentUser?.id;
@@ -927,15 +1059,15 @@ export function TeamPage() {
                 );
               })
             ) : (
-              <div className="px-2.5 py-1.5 text-[12px] text-tertiary">暂无成员</div>
+              <div className="px-2.5 py-1.5 text-[12px] text-tertiary">{memberKeyword ? '未找到匹配成员' : '暂无成员'}</div>
             )}
           </div>
         </div>
 
         {/* 下栏：Project */}
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex shrink-0 items-center justify-between px-4 pt-3 pb-1.5">
-            <span className="text-[13px] font-medium text-tertiary">Project</span>
+          <div className="flex shrink-0 items-center gap-1 px-4 pt-3 pb-1.5">
+            <TeamListSearch label="Project" searchLabel="搜索项目" query={projectQuery} onChange={setProjectQuery} />
             {isAdmin && (
               <button
                 type="button"
@@ -947,7 +1079,7 @@ export function TeamPage() {
                   backgroundColor:
                     selection?.kind === 'create_project' ? 'var(--se-row-active)' : undefined,
                 }}
-                className="-mr-0.5 flex size-6 items-center justify-center rounded-md text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+                className="-mr-0.5 flex size-6 shrink-0 items-center justify-center rounded-md text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
               >
                 <Plus className="size-[16px]" />
               </button>
@@ -962,8 +1094,8 @@ export function TeamPage() {
                   : `正在核验「${activeCreation.name}」的飞书群聊…`}
               </p>
             )}
-            {displayedProjects.length > 0 ? (
-              displayedProjects.map((proj) => {
+            {filteredProjects.length > 0 ? (
+              filteredProjects.map((proj) => {
                 const isSelected = selection?.kind === 'project' && selection.id === proj.id;
                 return (
                   <button
@@ -990,7 +1122,7 @@ export function TeamPage() {
                 );
               })
             ) : (
-              <div className="px-2.5 py-1.5 text-[12px] text-tertiary">暂无项目</div>
+              <div className="px-2.5 py-1.5 text-[12px] text-tertiary">{projectKeyword ? '未找到匹配项目' : '暂无项目'}</div>
             )}
           </div>
         </div>
@@ -2295,8 +2427,12 @@ export function TeamPage() {
         const isFeishuSourcePicker = isFeishuPicker && !isPrimary;
         const selectedSources = selectedFeishuSources.filter((selected) =>
           platformGroups.some((group) => group.id === selected.id)
-          && !groupBoundProjectMap.has(selected.id) && !activeSourceGroupRefSet.has(selected.id));
+          && !activeSourceGroupRefSet.has(selected.id));
 
+        const meetingProvider = groupConnector.sourceKind === 'meeting'
+          ? PLACEHOLDER_SOURCE_PROVIDERS.meeting.find((item) => item.provider === groupConnector.provider)
+          : undefined;
+        const savingMeetings = groupConnector.sourceKind === 'meeting' && selectingGroup;
         const canStepBack =
           Boolean(activeChannel) || (!isPrimary && groupConnector.sourceKind !== null);
 
@@ -2304,8 +2440,11 @@ export function TeamPage() {
           setCustomGroupNameDraft('');
           setConnectorError('');
           setSelectedFeishuSources([]);
+          setSelectedMeetingSources([]);
           if (activeChannel) {
             setGroupConnector({ ...groupConnector, platform: null });
+          } else if (meetingProvider) {
+            setGroupConnector({ ...groupConnector, provider: '' });
           } else if (!isPrimary && groupConnector.sourceKind !== null) {
             setGroupConnector({ ...groupConnector, sourceKind: null, platform: null, provider: '' });
           }
@@ -2316,7 +2455,7 @@ export function TeamPage() {
           : groupConnector.sourceKind === 'document'
             ? '文档来源'
             : groupConnector.sourceKind === 'meeting'
-              ? '会议来源'
+              ? meetingProvider?.label ?? '会议来源'
               : groupConnector.sourceKind === 'group_chat'
                 ? isPrimary
                   ? '关联群聊'
@@ -2325,8 +2464,8 @@ export function TeamPage() {
 
         return (
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 px-4"
-            onClick={() => setGroupConnector(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4"
+            onClick={() => { if (!savingMeetings) setGroupConnector(null); }}
           >
             <div
               role="dialog"
@@ -2337,16 +2476,17 @@ export function TeamPage() {
                 borderColor: 'var(--se-divider)',
                 boxShadow: 'var(--se-popover-shadow)',
               }}
-              className="w-full max-w-[380px] rounded-[16px] border p-4"
+              className="flex h-[432px] max-h-[calc(100dvh-2rem)] w-full max-w-[380px] flex-col rounded-[16px] border p-4"
               onClick={(e) => e.stopPropagation()}
             >
               {/* 顶栏 */}
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex shrink-0 items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-1.5">
                   {canStepBack && (
                     <button
                       type="button"
                       aria-label="返回上一步"
+                      disabled={savingMeetings}
                       onClick={handleConnectorBack}
                       className="-ml-1 flex size-7 shrink-0 items-center justify-center rounded-md text-secondary hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
                     >
@@ -2363,6 +2503,7 @@ export function TeamPage() {
                 <button
                   type="button"
                   aria-label="关闭"
+                  disabled={savingMeetings}
                   onClick={() => setGroupConnector(null)}
                   className="flex size-7 shrink-0 items-center justify-center rounded-md text-secondary hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
                 >
@@ -2370,6 +2511,10 @@ export function TeamPage() {
                 </button>
               </div>
 
+              <div
+                key={modalTitle}
+                className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+              >
               {groupConnector.sourceKind === null ? (
                 /* 数据来源类型选择：群聊 / 文档 / 会议（后续随 Bot 与后端接入扩展） */
                 <div className="mt-3 space-y-1.5">
@@ -2380,9 +2525,7 @@ export function TeamPage() {
                       onClick={() => {
                         setCustomGroupNameDraft('');
                         const defaultProvider =
-                          item.kind === 'group_chat'
-                            ? ''
-                            : PLACEHOLDER_SOURCE_PROVIDERS[item.kind][0].provider;
+                          item.kind === 'document' ? PLACEHOLDER_SOURCE_PROVIDERS.document[0].provider : '';
                         setGroupConnector({
                           ...groupConnector,
                           sourceKind: item.kind,
@@ -2407,32 +2550,98 @@ export function TeamPage() {
                     </button>
                   ))}
                 </div>
+              ) : groupConnector.sourceKind === 'meeting' && !meetingProvider ? (
+                <div className="mt-3 space-y-1.5">
+                  {PLACEHOLDER_SOURCE_PROVIDERS.meeting.map((provider) => (
+                    <button
+                      key={provider.provider}
+                      type="button"
+                      onClick={() => setGroupConnector({ ...groupConnector, provider: provider.provider })}
+                      style={{ borderColor: 'var(--se-divider)' }}
+                      className="flex w-full items-center justify-between gap-3 rounded-[12px] border px-3.5 py-3 text-left transition-[background-color] hover:bg-[var(--se-row-hover)] cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[13.5px] font-medium text-primary">{provider.label}</div>
+                        <div className="mt-0.5 text-[12px] text-tertiary">{provider.subtitle}</div>
+                      </div>
+                      <ChevronRight className="size-[15px] shrink-0 text-tertiary" />
+                    </button>
+                  ))}
+                </div>
               ) : groupConnector.sourceKind === 'document' ||
                 groupConnector.sourceKind === 'meeting' ? (
-                /* 文档 / 会议预留接入占位槽位 */
                 (() => {
                   const providers = PLACEHOLDER_SOURCE_PROVIDERS[groupConnector.sourceKind];
                   const activeProvider = groupConnector.provider || providers[0].provider;
                   const isDoc = groupConnector.sourceKind === 'document';
+                  const isFeishuMeeting = activeProvider === 'feishu_meeting';
+                  const isFeishuMinutes = activeProvider === 'feishu_minutes';
+                  const bindsFeishu = isFeishuMeeting || isFeishuMinutes;
+                  const existing = isEditMode ? selectedProject?.dataSources ?? [] : dataSourceDrafts;
+                  const savedReferences = new Set(existing.filter((source) => source.provider === activeProvider).map((source) => source.externalRefId));
+                  const selectedMeetings = selectedMeetingSources.filter((source) => !savedReferences.has(source.externalRefId));
+                  const selectedReferences = new Set(selectedMeetings.map((source) => source.externalRefId));
+                  const calendar = isFeishuMeeting && feishuCalendar?.teamId === activeTeam.id ? feishuCalendar : null;
+                  const availableSources = new Map<string, { source: ProjectDataSource; detail: string }>();
+                  for (const meeting of calendar?.meetings ?? []) {
+                    availableSources.set(meeting.meetingNumber, {
+                      source: { id: meeting.meetingNumber, kind: 'meeting', provider: 'feishu_meeting',
+                        providerLabel: '飞书会议', name: meeting.name, externalRefId: meeting.meetingNumber },
+                      detail: new Date(meeting.startsAt).toLocaleString('zh-CN', {
+                        month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+                      }),
+                    });
+                  }
+                  if (isFeishuMeeting) {
+                    for (const project of activeTeam.projects) {
+                      for (const source of project.dataSources ?? []) {
+                        const reference = source.externalRefId;
+                        if (source.kind === 'meeting' && source.provider === activeProvider && reference
+                          && !savedReferences.has(reference) && !availableSources.has(reference)) {
+                          availableSources.set(reference, { source, detail: project.name });
+                        }
+                      }
+                    }
+                  }
+                  for (const source of selectedMeetings) {
+                    const reference = source.externalRefId;
+                    if (reference && !availableSources.has(reference)) {
+                      availableSources.set(reference, { source, detail: '' });
+                    }
+                  }
                   return (
                     <div className="mt-3 space-y-3">
                       <div
                         style={{ borderColor: 'var(--se-divider)' }}
                         className="rounded-[10px] border border-dashed px-3 py-2 text-[12px] leading-[1.55] text-tertiary"
                       >
-                        预留接口：后续与后端及 Bot 外部接入流程联调，当前可先添加占位来源。
+                        {isFeishuMeeting ? (
+                          <>
+                            没找到要接入的会议？
+                            <br />
+                            可以
+                            <a
+                              className="text-[var(--se-link-color)] hover:underline"
+                              href={FEISHU_CALENDAR_URL}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              打开飞书日历
+                            </a>
+                            ，创建会议日程。
+                          </>
+                        ) : isFeishuMinutes ? '每行输入一个飞书妙记链接，添加后后台开始收录。'
+                          : '预留接口：后续与后端及 Bot 外部接入流程联调，当前可先添加占位来源。'}
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      {isDoc && <div className="flex items-center gap-1.5">
                         {providers.map((p) => {
                           const active = activeProvider === p.provider;
                           return (
                             <button
                               key={p.provider}
                               type="button"
-                              onClick={() =>
-                                setGroupConnector({ ...groupConnector, provider: p.provider })
-                              }
+                              onClick={() => setGroupConnector({ ...groupConnector, provider: p.provider })}
                               style={{
                                 borderColor: active ? 'var(--alpha-30)' : 'var(--se-divider)',
                                 backgroundColor: active ? 'var(--se-row-active)' : undefined,
@@ -2443,34 +2652,119 @@ export function TeamPage() {
                             </button>
                           );
                         })}
-                      </div>
+                      </div>}
 
-                      <div className="flex items-center gap-2">
-                        <div className="min-w-0 flex-1">
-                          <Input
-                            size="md"
-                            value={customGroupNameDraft}
-                            onChange={(e) => setCustomGroupNameDraft(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                                e.preventDefault();
-                                handleConfirmPlaceholderSource();
-                              }
-                            }}
-                            placeholder={isDoc ? '输入文档库 / 文件夹名称' : '输入会议系列 / 渠道名称'}
-                          />
-                        </div>
-                        <Button
-                          variant="solid"
-                          color="primary"
-                          size="sm"
-                          pill={false}
-                          disabled={!customGroupNameDraft.trim()}
-                          onClick={handleConfirmPlaceholderSource}
+                      {isFeishuMeeting && (
+                        <div
+                          className="h-[188px] overflow-y-auto overscroll-contain rounded-[12px] border"
+                          style={{ borderColor: 'var(--se-divider)' }}
                         >
-                          确认
-                        </Button>
-                      </div>
+                          {[...availableSources].map(([reference, { source, detail }]) => {
+                            const added = savedReferences.has(reference);
+                            const checked = selectedReferences.has(reference);
+                            return (
+                              <button
+                                key={reference}
+                                type="button"
+                                disabled={selectingGroup || added}
+                                aria-pressed={checked}
+                                onClick={() => {
+                                  setConnectorError('');
+                                  setSelectedMeetingSources((previous) => previous.some((item) => item.externalRefId === reference)
+                                    ? previous.filter((item) => item.externalRefId !== reference) : [...previous, source]);
+                                }}
+                                style={{
+                                  borderColor: 'var(--se-divider)',
+                                  backgroundColor: checked ? 'var(--se-row-active)' : undefined,
+                                }}
+                                className="flex w-full items-center justify-between gap-2 border-b px-3 py-2.5 text-left text-[13px] last:border-b-0 hover:bg-[var(--se-row-hover)] disabled:opacity-55"
+                              >
+                                <span className="min-w-0 truncate text-primary">{source.name}</span>
+                                <span className="flex max-w-[45%] shrink-0 items-center gap-2 text-[11.5px] text-tertiary">
+                                  {checked && <Check className="size-[14px] shrink-0 text-primary" />}
+                                  <span className="truncate">{added ? '已添加' : detail}</span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                          {availableSources.size === 0 && (
+                            <p role="status" className="flex h-full items-center justify-center px-4 text-center text-[12.5px] text-tertiary">
+                              {!isFeishuCalendarPicker ? '暂无可绑定的飞书会议。' : !calendar ? '正在读取日程…' : {
+                                ready: '暂无可绑定的飞书会议。',
+                                permission_required: '飞书应用需要开通日历和日程读取权限。',
+                                calendar_access_required: '机器人需要获得项目日历的查看权限。',
+                                unavailable: '暂时无法读取飞书日历，请稍后重试。',
+                              }[calendar.status]}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {isFeishuMinutes && (
+                        <textarea
+                          aria-label="飞书妙记链接，每行一个"
+                          aria-invalid={Boolean(connectorError) || undefined}
+                          disabled={selectingGroup}
+                          rows={6}
+                          value={customGroupNameDraft}
+                          onChange={(e) => {
+                            setCustomGroupNameDraft(e.target.value);
+                            setConnectorError('');
+                          }}
+                          placeholder="每行粘贴一个妙记链接"
+                          style={{ borderColor: 'var(--se-divider)' }}
+                          className="block w-full resize-none rounded-[12px] border bg-transparent px-3 py-2 text-[13.5px] leading-[1.6] text-primary outline-none focus:border-[var(--alpha-30)]"
+                        />
+                      )}
+                      {!bindsFeishu && (
+                        <div className="flex items-center gap-2">
+                          <div className="min-w-0 flex-1">
+                            <Input
+                              size="md"
+                              value={customGroupNameDraft}
+                              onChange={(e) => setCustomGroupNameDraft(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                                  e.preventDefault();
+                                  handleConfirmPlaceholderSource();
+                                }
+                              }}
+                              placeholder={isDoc ? '输入文档库 / 文件夹名称' : '输入会议系列 / 渠道名称'}
+                            />
+                          </div>
+                          <Button
+                            variant="solid"
+                            color="primary"
+                            size="sm"
+                            pill={false}
+                            disabled={!customGroupNameDraft.trim()}
+                            onClick={handleConfirmPlaceholderSource}
+                          >
+                            确认
+                          </Button>
+                        </div>
+                      )}
+                      {isFeishuMinutes ? (
+                        <div className="h-8 overflow-y-auto text-[12px] leading-4 text-danger">
+                          {connectorError && <p role="alert">{connectorError}</p>}
+                        </div>
+                      ) : isFeishuMeeting && connectorError && (
+                        <p role="alert" className="text-[12px] text-danger">{connectorError}</p>
+                      )}
+                      {bindsFeishu && (
+                        <div className="flex justify-end">
+                          <Button
+                            variant="solid"
+                            color="primary"
+                            size="sm"
+                            pill={false}
+                            disabled={selectingGroup || (isFeishuMinutes ? !customGroupNameDraft.trim() : !selectedMeetings.length)}
+                            onClick={isFeishuMinutes ? handleSubmitFeishuMinutes : () => void handleBindFeishuMeetings(selectedMeetings)}
+                          >
+                            添加来源{isFeishuMeeting && selectedMeetings.length ? `（${selectedMeetings.length}）` : ''}
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   );
                 })()
@@ -2540,15 +2834,11 @@ export function TeamPage() {
                         </div>
                       ) : (
                         platformGroups.map((g) => {
-                          const boundTo = isPrimary || isFeishuPicker ? groupBoundProjectMap.get(g.id) : undefined;
-                          const boundToOther =
-                            boundTo && (!isPrimary || !isEditMode || boundTo.id !== selectedProject?.id)
-                              ? boundTo
-                              : undefined;
+                          const boundTo = groupBoundProjectMap.get(g.id);
                           const alreadyAdded = !isPrimary && activeSourceGroupRefSet.has(g.id);
                           const isCurrentPrimary = isPrimary && activePrimaryId === g.id;
                           const isSelectedSource = isFeishuSourcePicker && selectedSources.some((item) => item.id === g.id);
-                          const disabled = Boolean(boundToOther) || alreadyAdded || selectingGroup;
+                          const disabled = (isPrimary && Boolean(boundTo) && !isCurrentPrimary) || alreadyAdded || selectingGroup;
 
                           return (
                             <button
@@ -2583,15 +2873,17 @@ export function TeamPage() {
                                 <div className="truncate text-[13px] text-primary">
                                   {g.groupName}
                                 </div>
-                                {g.isMultiProject && (
+                                {boundTo ? (
+                                  <div className="truncate text-[11px] text-tertiary" title={boundTo.name}>
+                                    已绑定 · {boundTo.name}
+                                  </div>
+                                ) : g.isMultiProject && (
                                   <div className="text-[11px] text-tertiary">跨项目群</div>
                                 )}
                               </div>
                               <span className="flex shrink-0 items-center gap-2 text-[11.5px] text-tertiary">
                                 {isSelectedSource && <Check className="size-[14px] text-primary" />}
-                                {boundToOther
-                                  ? `已绑定 · ${boundToOther.name}`
-                                  : alreadyAdded
+                                {alreadyAdded
                                     ? '已添加'
                                     : isCurrentPrimary
                                       ? '当前已选'
@@ -2658,6 +2950,7 @@ export function TeamPage() {
                   </div>}
                 </div>
               )}
+              </div>
             </div>
           </div>
         );

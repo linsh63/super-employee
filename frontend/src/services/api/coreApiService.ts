@@ -108,6 +108,9 @@ export const coreApiService: ICoreServices = {
     async listFeishuGroups(teamId) {
       return apiRequest(`/teams/${encodeURIComponent(teamId)}/feishu/groups`);
     },
+    async listFeishuCalendarMeetings(teamId) {
+      return apiRequest(`/teams/${encodeURIComponent(teamId)}/feishu/calendar-meetings`);
+    },
     async queueProject(teamId, input) {
       return apiRequest(`/teams/${encodeURIComponent(teamId)}/project-requests`, {
         method: 'POST',

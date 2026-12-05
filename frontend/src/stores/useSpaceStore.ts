@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { ApiError } from '@/services/api/httpClient';
 import { services } from '@/services/registry';
 import { useAsyncTaskStore } from '@/stores/useAsyncTaskStore';
 import type { SpaceItem, SpaceTagScope } from '@/types/domain';
@@ -42,6 +43,8 @@ interface SpaceState {
   personalTags: string[];
   loadedForUserId: string | null;
   loadedForTeamId: string | null;
+  tagScope: { userId: string; teamId: string } | null;
+  loadFailure: { userId: string; teamId: string } | null;
   /** 两个独立维度：支持同时选中（取交集），也支持单独取消其中一个 */
   selectedProject: string | null;
   selectedTag: string | null;
@@ -97,6 +100,8 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   personalTags: [],
   loadedForUserId: null,
   loadedForTeamId: null,
+  tagScope: null,
+  loadFailure: null,
   selectedProject: null,
   selectedTag: null,
   activeItemId: null,
@@ -105,13 +110,27 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
 
   async loadSpace(userId, teamId) {
     const sequence = ++loadSequence;
-    if (get().loadedForTeamId && get().loadedForTeamId !== teamId) {
-      set({ items: [], projects: [], personalTags: [], activeItemId: null, selectedProject: null, selectedTag: null });
+    const tagScope = get().tagScope;
+    if (tagScope && (tagScope.teamId !== teamId || tagScope.userId !== userId)) {
+      set({ items: [], projects: [], personalTags: [], tagScope: null, activeItemId: null, selectedProject: null, selectedTag: null,
+        loadedForUserId: null, loadedForTeamId: null });
     }
-    const [items, tagGroups] = await Promise.all([
-      services.core.space.listItems(userId, teamId),
-      services.core.space.listTags(userId, teamId),
-    ]);
+    set({ loadFailure: null });
+    const tags = services.core.space.listTags(userId, teamId).then((groups) => {
+      if (sequence === loadSequence) set({ projects: groups.team, personalTags: groups.personal, tagScope: { userId, teamId } });
+      return groups;
+    });
+    const [items, tagGroups] = await Promise.all([services.core.space.listItems(userId, teamId), tags]).catch((error) => {
+      if (sequence === loadSequence) {
+        if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+          loadSequence += 1;
+          set({ items: [], projects: [], personalTags: [], tagScope: null,
+            loadedForUserId: null, loadedForTeamId: null, activeItemId: null });
+        }
+        set({ loadFailure: { userId, teamId } });
+      }
+      throw error;
+    });
     if (sequence !== loadSequence) return;
     const prevTeamId = get().loadedForTeamId;
     const switchedTeam = prevTeamId !== null && prevTeamId !== teamId;

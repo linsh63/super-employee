@@ -7,6 +7,7 @@ import type { AiMessage, AiSession } from '@/types/domain';
 interface ChatState {
   loadedForUserId: string | null;
   loadedForTeamId: string | null;
+  historyStatus: 'idle' | 'loading' | 'ready' | 'error';
   sessions: AiSession[];
   activeSessionId: string | null;
   loadSessions: (userId: string, teamId?: string) => Promise<void>;
@@ -27,19 +28,26 @@ export function clearChatSession() {
 export const useChatStore = create<ChatState>((set, get) => ({
   loadedForUserId: null,
   loadedForTeamId: null,
+  historyStatus: 'idle',
   sessions: [],
   activeSessionId: null,
 
   async loadSessions(userId, teamId) {
     const scope = services.mode === 'api' ? teamId ?? null : null;
-    if (get().loadedForUserId === userId && get().loadedForTeamId === scope) return;
+    const state = get();
+    if (state.loadedForUserId === userId && state.loadedForTeamId === scope &&
+      (state.historyStatus === 'loading' || state.historyStatus === 'ready')) return;
     const sequence = ++loadSequence;
-    set({ sessions: [], activeSessionId: null, loadedForUserId: userId, loadedForTeamId: scope });
+    set({ sessions: [], activeSessionId: null, loadedForUserId: userId, loadedForTeamId: scope, historyStatus: 'loading' });
+    if (services.mode === 'api' && !scope) {
+      set({ historyStatus: 'ready' });
+      return;
+    }
     let list: AiSession[];
     try {
       list = await services.core.chat.listSessions(userId, scope ?? undefined);
     } catch (error) {
-      if (sequence === loadSequence) set({ loadedForUserId: null });
+      if (sequence === loadSequence) set({ historyStatus: 'error' });
       console.warn('Unable to load Chat sessions', error);
       return;
     }
@@ -47,6 +55,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set((state) => {
       const liveIds = new Set(state.sessions.map((row) => row.id));
       return {
+        historyStatus: 'ready',
         sessions: [...state.sessions, ...list.filter((row) => !liveIds.has(row.id))],
         activeSessionId: state.sessions.length ? state.activeSessionId : list[0]?.id ?? null,
       };
@@ -91,7 +100,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const content = rawContent.trim();
     if (!content) return;
     const teamId = services.mode === 'api' ? useTeamStore.getState().activeTeamId : null;
-    if (services.mode === 'api' && (!teamId || get().loadedForTeamId !== teamId
+    if (services.mode === 'api' && (!teamId || get().historyStatus !== 'ready' || get().loadedForTeamId !== teamId
       || get().loadedForUserId !== userId)) return;
 
     const nowTime = new Date().toLocaleTimeString('zh-CN', {

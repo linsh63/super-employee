@@ -81,7 +81,7 @@ export function AppShell() {
 
   useEffect(() => {
     if (currentUser?.id) {
-      void loadTeams(currentUser.id);
+      void loadTeams(currentUser.id).catch(console.warn);
     }
   }, [currentUser?.id, loadTeams]);
 
