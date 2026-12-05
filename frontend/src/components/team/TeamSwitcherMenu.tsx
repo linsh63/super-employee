@@ -22,12 +22,13 @@ export interface TeamSwitcherActions {
 interface TeamSwitcherMenuProps {
   onSelectTeam?: () => void;
   actionsRef?: React.MutableRefObject<TeamSwitcherActions | null>;
+  showTrigger?: boolean;
 }
 
 /**
  * 统一的团队切换与管理菜单（Space 与 Team 侧边栏顶栏共用）
  */
-export function TeamSwitcherMenu({ onSelectTeam, actionsRef }: TeamSwitcherMenuProps) {
+export function TeamSwitcherMenu({ onSelectTeam, actionsRef, showTrigger = true }: TeamSwitcherMenuProps) {
   const currentUser = useAuthStore((s) => s.currentUser);
   const { teams, activeTeamId, selectTeam, createTeam, joinTeam, renameTeam } = useTeamStore();
 
@@ -164,7 +165,7 @@ export function TeamSwitcherMenu({ onSelectTeam, actionsRef }: TeamSwitcherMenuP
 
   return (
     <>
-      {activeTeam && (
+      {currentUser && showTrigger && (
         <Menu>
           <Menu.Trigger>
             <Button
@@ -174,7 +175,7 @@ export function TeamSwitcherMenu({ onSelectTeam, actionsRef }: TeamSwitcherMenuP
               uniform
               pill={false}
               aria-label="切换或管理团队"
-              title={`当前团队：${activeTeam.name}`}
+              title={activeTeam ? `当前团队：${activeTeam.name}` : '团队选项'}
               className="-mr-1 rounded-lg text-secondary hover:text-primary"
             >
               <ChevronUpDown className="size-[16px]" />
@@ -188,7 +189,7 @@ export function TeamSwitcherMenu({ onSelectTeam, actionsRef }: TeamSwitcherMenuP
             minWidth={180}
           >
             {teams.map((t) => {
-              const isSelected = t.id === activeTeam.id;
+              const isSelected = t.id === activeTeam?.id;
               return (
                 <Menu.Item
                   key={t.id}
@@ -205,18 +206,21 @@ export function TeamSwitcherMenu({ onSelectTeam, actionsRef }: TeamSwitcherMenuP
               );
             })}
 
-            <Menu.Separator />
-
-            <Menu.Item onSelect={handleCopyInviteCode}>
-              <div className="flex items-center gap-2 text-[13px]">
-                {copiedInvite ? (
-                  <Check className="size-4 text-primary" />
-                ) : (
-                  <Copy className="size-4 text-secondary" />
-                )}
-                <span>{copiedInvite ? '已复制邀请码' : '复制邀请码'}</span>
-              </div>
-            </Menu.Item>
+            {activeTeam && (
+              <>
+                <Menu.Separator />
+                <Menu.Item onSelect={handleCopyInviteCode}>
+                  <div className="flex items-center gap-2 text-[13px]">
+                    {copiedInvite ? (
+                      <Check className="size-4 text-primary" />
+                    ) : (
+                      <Copy className="size-4 text-secondary" />
+                    )}
+                    <span>{copiedInvite ? '已复制邀请码' : '复制邀请码'}</span>
+                  </div>
+                </Menu.Item>
+              </>
+            )}
 
             {isOwner && (
               <Menu.Item onSelect={openRenameTeamModal}>
@@ -234,7 +238,7 @@ export function TeamSwitcherMenu({ onSelectTeam, actionsRef }: TeamSwitcherMenuP
               </div>
             </Menu.Item>
 
-            <Menu.Item onSelect={openJoinTeamModal}>
+            <Menu.Item className="team-switcher-join-option" onSelect={openJoinTeamModal}>
               <div className="flex items-center gap-2 text-[13px]">
                 <UserAdd className="size-4 text-secondary" />
                 <span>加入团队</span>

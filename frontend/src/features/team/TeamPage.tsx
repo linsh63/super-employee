@@ -1248,7 +1248,7 @@ export function TeamPage() {
                 </Button>
               </div>
               {!sidebarDocked && !showOverlayDrawer && (
-                <TeamSwitcherMenu actionsRef={teamActionsRef} />
+                <TeamSwitcherMenu actionsRef={teamActionsRef} showTrigger={false} />
               )}
             </div>
           </div>

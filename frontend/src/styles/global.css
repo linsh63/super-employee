@@ -2,6 +2,11 @@
 @import "@openai/apps-sdk-ui/css";
 @source "../../node_modules/@openai/apps-sdk-ui";
 
+/* The portaled team menu sits above the narrow sidebar drawer and below dialogs. */
+[role='menu']:has(.team-switcher-join-option) {
+  z-index: 45;
+}
+
 :root,
 [data-theme='dark'] {
   /* 对齐截图：左窄栏与中间栏略亮于右侧深炭聊天画布 */
