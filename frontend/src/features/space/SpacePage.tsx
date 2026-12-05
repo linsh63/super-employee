@@ -252,6 +252,8 @@ export function SpacePage() {
     selectedProject,
     selectedTag,
     activeItemId,
+    detailOnlyItemId,
+    itemLoadFailure,
     editingOnOpen,
     locateTarget,
     loadSpace,
@@ -363,7 +365,7 @@ export function SpacePage() {
       ) {
         selectTeam(targetTeamId);
       }
-    });
+    }).catch((error) => { if (!cancelled) console.warn('Unable to locate the source team', error); });
     return () => {
       cancelled = true;
     };
@@ -386,7 +388,7 @@ export function SpacePage() {
       busy = true;
       try {
         const revision = await getRevision(teamId);
-        if (!stopped && revision !== lastRevision) {
+        if (!stopped && (revision !== lastRevision || useSpaceStore.getState().itemLoadFailure === 'retry')) {
           await loadSpace(userId, teamId);
           lastRevision = revision;
         }
@@ -524,6 +526,7 @@ export function SpacePage() {
     if (!spaceReady) return [];
     const kw = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
+      if (item.id === detailOnlyItemId) return false;
       if (selectedProject && !item.tags.includes(selectedProject)) {
         return false;
       }
@@ -540,7 +543,7 @@ export function SpacePage() {
         item.personalTags.some((t) => t.toLowerCase().includes(kw))
       );
     });
-  }, [items, spaceReady, selectedProject, selectedTag, typeFilter, sourceFilter, searchQuery]);
+  }, [items, detailOnlyItemId, spaceReady, selectedProject, selectedTag, typeFilter, sourceFilter, searchQuery]);
 
   const pickerItem = useMemo(
     () => (pickerModal ? items.find((it) => it.id === pickerModal.itemId) ?? null : null),
@@ -1374,6 +1377,20 @@ export function SpacePage() {
               </div>
             </div>
           </>
+        ) : (activeItemId || locateTarget || itemLoadFailure) ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+            <p role="status" className="text-[14px] text-secondary">
+              {itemLoadFailure === 'unavailable' ? '资料已移除或当前无权查看。'
+                : itemLoadFailure === 'retry' || spaceFailed ? '资料加载失败，请重试。'
+                  : '正在打开资料…'}
+            </p>
+            <div className="flex gap-2">
+              <Button variant="soft" color="secondary" size="sm" onClick={handleCloseItem}>返回列表</Button>
+              {(itemLoadFailure === 'retry' || spaceFailed) && (
+                <Button variant="soft" color="secondary" size="sm" onClick={retrySpace}>重试</Button>
+              )}
+            </div>
+          </div>
         ) : (
           /* ===================== 团队空间列表 / 网格页 ===================== */
           <div ref={listScrollRef} className="flex-1 overflow-y-auto">

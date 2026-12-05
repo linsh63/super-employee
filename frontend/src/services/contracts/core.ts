@@ -146,6 +146,7 @@ export interface ITeamService {
 
 export interface ISpaceService {
   listItems(userId: string, teamId: string): Promise<SpaceItem[]>;
+  getItem?(itemId: string): Promise<SpaceItem>;
   revision?(teamId: string): Promise<number>;
   listTags(userId: string, teamId: string): Promise<SpaceTagGroups>;
   findItemTeamId(itemId: string): Promise<string | null>;

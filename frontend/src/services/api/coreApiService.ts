@@ -249,6 +249,9 @@ export const coreApiService: ICoreServices = {
     async listItems(_userId: string, teamId: string) {
       return apiRequest<SpaceItem[]>(`/space/items?team_id=${encodeURIComponent(teamId)}`);
     },
+    async getItem(itemId: string) {
+      return apiRequest<SpaceItem>(`/space/items/${encodeURIComponent(itemId)}`, { cache: 'no-store' });
+    },
     async revision(teamId) {
       const result = await apiRequest<{ revision: number }>(`/space/revision?team_id=${encodeURIComponent(teamId)}`);
       return result.revision;

@@ -49,6 +49,8 @@ interface SpaceState {
   selectedProject: string | null;
   selectedTag: string | null;
   activeItemId: string | null;
+  detailOnlyItemId: string | null;
+  itemLoadFailure: 'unavailable' | 'retry' | null;
   editingOnOpen: boolean;
   /** Chat 引用跳转查看原文时的定位目标（存于全局 Store，不受 StrictMode 二次挂载影响） */
   locateTarget: SpaceLocateTarget | null;
@@ -94,6 +96,17 @@ interface SpaceState {
   deleteItem: (itemId: string) => Promise<void>;
 }
 
+function clearItemView(state: SpaceState) {
+  return {
+    items: state.detailOnlyItemId ? state.items.filter((item) => item.id !== state.detailOnlyItemId) : state.items,
+    activeItemId: null,
+    detailOnlyItemId: null,
+    itemLoadFailure: null,
+    editingOnOpen: false,
+    locateTarget: null,
+  };
+}
+
 export const useSpaceStore = create<SpaceState>((set, get) => ({
   items: [],
   projects: [],
@@ -105,6 +118,8 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   selectedProject: null,
   selectedTag: null,
   activeItemId: null,
+  detailOnlyItemId: null,
+  itemLoadFailure: null,
   editingOnOpen: false,
   locateTarget: null,
 
@@ -113,7 +128,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
     const tagScope = get().tagScope;
     if (tagScope && (tagScope.teamId !== teamId || tagScope.userId !== userId)) {
       set({ items: [], projects: [], personalTags: [], tagScope: null, activeItemId: null, selectedProject: null, selectedTag: null,
-        loadedForUserId: null, loadedForTeamId: null });
+        loadedForUserId: null, loadedForTeamId: null, detailOnlyItemId: null, itemLoadFailure: null });
     }
     set({ loadFailure: null });
     const tags = services.core.space.listTags(userId, teamId).then((groups) => {
@@ -125,29 +140,57 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
         if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
           loadSequence += 1;
           set({ items: [], projects: [], personalTags: [], tagScope: null,
-            loadedForUserId: null, loadedForTeamId: null, activeItemId: null });
+            loadedForUserId: null, loadedForTeamId: null, activeItemId: null, detailOnlyItemId: null,
+            itemLoadFailure: get().activeItemId || get().locateTarget ? 'unavailable' : null, locateTarget: null });
         }
         set({ loadFailure: { userId, teamId } });
       }
       throw error;
     });
     if (sequence !== loadSequence) return;
+    const requested = get();
+    const requestId = requested.locateTarget?.itemId ?? requested.activeItemId;
+    const getItem = services.core.space.getItem;
+    let detail: SpaceItem | undefined;
+    let lookupFailure: SpaceState['itemLoadFailure'] = null;
+
+    // A list refresh can omit a cited source. Ask the detail endpoint to check current access.
+    if (requestId && !resolveSpaceItem(items, requestId) && getItem) {
+      try {
+        detail = await getItem(requestId);
+      } catch (error) {
+        lookupFailure = error instanceof ApiError && [401, 403, 404].includes(error.status)
+          ? 'unavailable' : 'retry';
+      }
+      if (sequence !== loadSequence) return;
+    }
+
     const prevTeamId = get().loadedForTeamId;
     const switchedTeam = prevTeamId !== null && prevTeamId !== teamId;
     const currentActive = get().activeItemId;
     const currentLocate = get().locateTarget;
     const targetId = currentLocate?.itemId ?? currentActive;
+    const stillRequested = currentActive === requested.activeItemId
+      && (currentLocate === requested.locateTarget || currentLocate === null);
+    const listedItem = targetId ? resolveSpaceItem(items, targetId) : undefined;
+    const verifiedDetail = !listedItem && stillRequested && detail?.teamId === teamId ? detail : undefined;
+    const activeItem = listedItem ?? verifiedDetail;
+    const pending = Boolean(targetId && !activeItem && (!stillRequested
+      || lookupFailure === 'retry' || (currentLocate && detail && detail.teamId !== teamId)));
+    const preserveFailure = !targetId && stillRequested;
     const currentProject = switchedTeam ? null : get().selectedProject;
     const currentTag = switchedTeam ? null : get().selectedTag;
 
     set({
-      items,
+      items: verifiedDetail ? [verifiedDetail, ...items.filter((item) => item.id !== verifiedDetail.id)] : items,
       projects: tagGroups.team,
       personalTags: tagGroups.personal,
       loadedForUserId: userId,
       loadedForTeamId: teamId,
-      activeItemId: targetId ? resolveSpaceItem(items, targetId)?.id ?? null : null,
-      locateTarget: currentLocate && resolveSpaceItem(items, currentLocate.itemId) ? currentLocate : null,
+      activeItemId: activeItem?.id ?? (pending ? targetId : null),
+      detailOnlyItemId: verifiedDetail && !items.some((item) => item.id === verifiedDetail.id) ? verifiedDetail.id : null,
+      itemLoadFailure: preserveFailure ? get().itemLoadFailure : (stillRequested && !activeItem ? lookupFailure : null),
+      locateTarget: activeItem || pending ? currentLocate : null,
       selectedProject:
         currentProject === GENERAL_PROJECT_FILTER ||
         (currentProject && tagGroups.team.includes(currentProject))
@@ -160,21 +203,17 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
 
   selectAllView() {
     set({
+      ...clearItemView(get()),
       selectedProject: null,
       selectedTag: null,
-      activeItemId: null,
-      editingOnOpen: false,
-      locateTarget: null,
     });
   },
 
   selectProjectFilter(name) {
     set({
+      ...clearItemView(get()),
       selectedProject: name,
       selectedTag: null,
-      activeItemId: null,
-      editingOnOpen: false,
-      locateTarget: null,
     });
   },
 
@@ -182,10 +221,8 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
     set((state) => {
       const clickingActiveInList = state.selectedProject === name && !state.activeItemId;
       return {
+        ...clearItemView(state),
         selectedProject: clickingActiveInList ? null : name,
-        activeItemId: null,
-        editingOnOpen: false,
-        locateTarget: null,
       };
     });
   },
@@ -194,10 +231,8 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
     set((state) => {
       const clickingActiveInList = state.selectedTag === name && !state.activeItemId;
       return {
+        ...clearItemView(state),
         selectedTag: clickingActiveInList ? null : name,
-        activeItemId: null,
-        editingOnOpen: false,
-        locateTarget: null,
       };
     });
   },
@@ -211,19 +246,20 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   },
 
   openItem(itemId, startEditing = false) {
+    const cleared = clearItemView(get());
     set({
-      activeItemId: resolveSpaceItem(get().items, itemId)?.id ?? itemId,
+      ...cleared,
+      activeItemId: resolveSpaceItem(cleared.items, itemId)?.id ?? itemId,
       editingOnOpen: startEditing,
-      locateTarget: null,
     });
   },
 
   openItemWithLocate(itemId, snippet) {
-    const trimmed = snippet.trim();
+    const cleared = clearItemView(get());
     set({
-      activeItemId: resolveSpaceItem(get().items, itemId)?.id ?? itemId,
-      editingOnOpen: false,
-      locateTarget: trimmed ? { itemId, snippet: trimmed, nonce: Date.now() } : null,
+      ...cleared,
+      activeItemId: resolveSpaceItem(cleared.items, itemId)?.id ?? itemId,
+      locateTarget: { itemId, snippet: snippet.trim(), nonce: Date.now() },
     });
   },
 
@@ -232,7 +268,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   },
 
   closeItem() {
-    set({ activeItemId: null, editingOnOpen: false, locateTarget: null });
+    set(clearItemView(get()));
   },
 
   consumeEditingOnOpen() {
@@ -332,13 +368,16 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
       tags,
       personalTags,
     });
-    set((state) => ({
-      items: [created, ...state.items],
-      personalTags: Array.from(new Set([...state.personalTags, ...created.personalTags])),
-      activeItemId: created.id,
-      editingOnOpen: true,
-      locateTarget: null,
-    }));
+    set((state) => {
+      const cleared = clearItemView(state);
+      return {
+        ...cleared,
+        items: [created, ...cleared.items],
+        personalTags: Array.from(new Set([...state.personalTags, ...created.personalTags])),
+        activeItemId: created.id,
+        editingOnOpen: true,
+      };
+    });
     refreshWhenIndexed(created);
     return created;
   },
