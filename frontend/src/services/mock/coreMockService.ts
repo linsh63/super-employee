@@ -20,6 +20,7 @@ import {
 } from '@/services/mock/seed';
 import type {
   AiMessage,
+  AiSession,
   AuthSession,
   SpaceItem,
   SpaceTagScope,
@@ -62,6 +63,45 @@ function getUserVisibleProjectNames(team: TeamWorkspace, userId: string): string
   return team.projects
     .filter((proj) => proj.boundGroupIds.some((gid) => dedicatedGroupIds.has(gid)))
     .map((proj) => proj.name);
+}
+
+function visibleSpaceItems(teamId: string, projects: Set<string>) {
+  return mockSpaceItems.filter((item) =>
+    item.teamId === teamId && (item.tags.length === 0 || item.tags.includes('通用') ||
+      item.tags.some((project) => projects.has(project))),
+  );
+}
+
+function visibleDemoSessions(userId: string, teamId = SEED_TEAMS[0].id): AiSession[] {
+  const demoTeam = mockTeams.find((team) => team.id === SEED_TEAMS[0].id);
+  if (!demoTeam || teamId !== demoTeam.id || !demoTeam.members.some((member) => member.userId === userId)) {
+    return [];
+  }
+  const projects = new Set(getUserVisibleProjectNames(demoTeam, userId));
+  const visible = new Set(visibleSpaceItems(teamId, projects).map((item) => item.id));
+  return SEED_AI_SESSIONS.filter((session) => session.messages.every((message) =>
+    message.citations?.every((citation) => visible.has(citation.targetId)) ?? true,
+  ));
+}
+
+function normalizeDemoQuestion(content: string) {
+  return content.normalize('NFKC').toLowerCase().replace(/[\s，,。？?！!]+/g, '');
+}
+
+function getRecordedDemoAnswer(content: string, sessions: AiSession[]): AiMessage | null {
+  const question = normalizeDemoQuestion(content);
+  for (const { messages } of sessions) {
+    // For repeated questions in a recorded session, replay its latest saved answer.
+    for (let index = messages.length - 2; index >= 0; index -= 1) {
+      const prompt = messages[index];
+      const answer = messages[index + 1];
+      if (prompt.role === 'user' && answer.role === 'assistant' &&
+          normalizeDemoQuestion(prompt.content) === question) {
+        return answer;
+      }
+    }
+  }
+  return null;
 }
 
 function todayDateLabel(): string {
@@ -511,214 +551,28 @@ export const coreMockService: ICoreServices = {
   },
   chat: {
     async listSessions(userId: string) {
-      const user = findUserOrFallback(userId);
-      return SEED_AI_SESSIONS.filter(
-        (s) => s.category !== 'private_delivery' || s.ownerUserId === user.id,
-      );
+      return structuredClone(visibleDemoSessions(userId));
     },
-    async listOnboardingPrompts() {
-      return SEED_ONBOARDING_PROMPTS;
+    async listOnboardingPrompts(userId) {
+      const visible = new Set(visibleDemoSessions(userId).map((session) => session.id));
+      return SEED_ONBOARDING_PROMPTS.filter((prompt) => visible.has(prompt.id));
     },
-    async askQuestion({ userId, content }) {
-      const user = findUserOrFallback(userId);
-      const delayMs = 1600 + Math.round(Math.random() * 900);
-      const seconds = Math.max(2, Math.round(delayMs / 1000));
-
-      return new Promise<AiMessage>((resolve) => {
-        window.setTimeout(() => {
-          const text = content.trim();
-          const nowTime = new Date().toLocaleTimeString('zh-CN', {
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: false,
-          });
-
-          let answerStatus: AiMessage['answerStatus'] = 'answered';
-          let thoughtSummary = `已回答 · 已按「${user.name}」的可见范围完成事实检索`;
-          let timeline: AiMessage['timeline'];
-          let replyContent = `已根据你当前有权限访问的项目资料核对完「${text}」：\n\n目前该事项以现行生效规范为准。如需我继续细查某个具体项目（如 \`星河会员体系\` 或 \`极光增长活动\`），直接告诉我项目名称即可。`;
-          let citations: AiMessage['citations'] = [
-            {
-              id: `cit_${Date.now().toString(36)}`,
-              targetType: 'document',
-              targetId: 'doc-gen-onboarding',
-              sourceTitle: '新员工协作与提单手册 (v3)',
-              snippet: '不确定规则归属哪个项目时，可直接在 SuperE 核对现行生效口径。',
-              projectName: '通用知识',
-              docVersion: 'v3',
-            },
-          ];
-
-          if (
-            text.includes('时间线') ||
-            text.includes('演进') ||
-            text.includes('历史') ||
-            text.includes('不区分颜色')
-          ) {
-            const monochrome = text.includes('不区分颜色') || text.includes('单色');
-            answerStatus = 'answered';
-            thoughtSummary = monochrome
-              ? '已按时间顺序汇总关键事实（单色模式）'
-              : '已按时间顺序汇总关键事实（按信息来源类型着色）';
-            timeline = {
-              title: '星河会员规则演进 · 2026.11—12',
-              legend: monochrome
-                ? undefined
-                : [
-                    { key: 'document', label: '文档', tone: 'blue' },
-                    { key: 'meeting', label: '会议纪要', tone: 'green' },
-                    { key: 'group_chat', label: '群聊记录', tone: 'coral' },
-                  ],
-              events: [
-                {
-                  id: 'dyn-ev-1',
-                  date: '2026.11.10',
-                  title: '黑卡权益手册发布',
-                  subtitle: '生日券支持叠加满减',
-                  categoryKey: monochrome ? undefined : 'document',
-                  citationId: 'cit-dyn-vip',
-                },
-                {
-                  id: 'dyn-ev-2',
-                  date: '2026.11.18',
-                  title: '补贴审批规范入库',
-                  subtitle: '单笔超 ¥1,000 总监审批',
-                  categoryKey: monochrome ? undefined : 'document',
-                  citationId: 'cit-dyn-sub',
-                },
-                {
-                  id: 'dyn-ev-3',
-                  date: '2026.11.24',
-                  title: '策略双周会复盘',
-                  subtitle: '维持 ¥1,000 审批线至月末',
-                  categoryKey: monochrome ? undefined : 'meeting',
-                  citationId: 'cit-dyn-q4',
-                },
-                {
-                  id: 'dyn-ev-4',
-                  date: '2026.12.02 10:30',
-                  title: '12月风控对齐会',
-                  subtitle: '黑卡拟改发 ¥200 无门槛券',
-                  categoryKey: monochrome ? undefined : 'meeting',
-                  citationId: 'cit-dyn-mtg12',
-                },
-                {
-                  id: 'dyn-ev-5',
-                  date: '2026.12.02 14:10',
-                  title: '策略群提出收紧门槛',
-                  subtitle: '单笔超 ¥500 拟走总监审批',
-                  categoryKey: monochrome ? undefined : 'group_chat',
-                  citationId: 'cit-dyn-grp',
-                },
-              ],
-            };
-            replyContent = monochrome
-              ? '已切换为**无颜色区分的单色横向时间轴**，按时间顺序展示 5 条关键事实。节点等距分布，点击卡片可在右侧查看原文出处。'
-              : '已整理为横向时间轴（按**文档 / 会议纪要 / 群聊记录**分色），节点等距分布，点击任意卡片可直接在右侧 Sources 核对原文。';
-            citations = [
-              {
-                id: 'cit-dyn-vip',
-                targetType: 'document',
-                targetId: 'doc-xh-vip',
-                sourceTitle: '星河黑卡权益手册.md',
-                snippet: '黑卡会员生日当月可享 1 张专属礼遇券，支持与平台常规满减活动叠加使用。',
-              },
-              {
-                id: 'cit-dyn-sub',
-                targetType: 'document',
-                targetId: 'doc-xh-subsidy',
-                sourceTitle: '星河会员补贴与审批规范.md',
-                snippet: '第三条：单笔用户补贴金额超过 ¥1,000（不含）时，须经业务总监线上审批后方可发放。',
-              },
-              {
-                id: 'cit-dyn-q4',
-                targetType: 'meeting',
-                targetId: 'mtg-xh-q4',
-                sourceTitle: '11月星河会员策略双周会纪要',
-                snippet: '单笔补贴 ¥1,000 总监审批门槛继续沿用至本月末。',
-              },
-              {
-                id: 'cit-dyn-mtg12',
-                targetType: 'meeting',
-                targetId: 'mtg-xh-pending',
-                sourceTitle: '星河 12 月会员权益与风控对齐会',
-                snippet: '下周一起倾向改为发一张 200 元无门槛专属券，不再叠加满减。',
-              },
-              {
-                id: 'cit-dyn-grp',
-                targetType: 'group_message',
-                targetId: 'grp-xinghe',
-                sourceTitle: '星河会员策略群 · 12月2日讨论归档',
-                snippet: '下周起星河单笔补贴超过 ¥500 就需要总监审批，原来 ¥1,000 的老标准准备调整。',
-              },
-            ];
-          } else if (text.includes('几天') || text.includes('提前')) {
-            answerStatus = 'needs_clarification';
-            thoughtSummary = '需要澄清 · 命中多个并行项目的差异口径';
-            replyContent =
-              '不同项目的审批提前量口径不同，请确认你需要查询的项目范围：\n\n- `星河会员体系`（常规补贴审批）\n- `极光增长活动`（大促加急预算审批）\n\n确认后我直接返回对应的最新生效 SLA。';
-            citations = undefined;
-          } else if (text.includes('黑卡') || text.includes('叠加') || text.includes('冲突')) {
-            answerStatus = 'pending_confirmation';
-            thoughtSummary = '待确认（存在冲突） · 现行文档与最新群聊讨论存在差异';
-            replyContent =
-              '检测到新旧规则口径冲突，当前尚未完成 Owner 确认：\n\n- 现行生效文档（`v1`）：允许叠加满减券\n- 近期群聊提议：取消叠加，改为 `¥200` 无门槛券\n\n在正式确认前请暂按 `v1` 口径执行。';
-            citations = [
-              {
-                id: `cit_vip_${Date.now().toString(36)}`,
-                targetType: 'document',
-                targetId: 'doc-xh-vip',
-                sourceTitle: '星河黑卡权益手册 (v1)',
-                snippet: '黑卡会员生日当月可享 1 张专属礼遇券，当前版本支持与常规满减活动叠加使用。',
-                projectName: '星河会员体系',
-                docVersion: 'v1',
-              },
-              {
-                id: `cit_grp_${Date.now().toString(36)}`,
-                targetType: 'group_message',
-                targetId: 'grp-xinghe',
-                sourceTitle: '星河会员策略群 · 昨日讨论',
-                snippet: '下周起建议取消黑卡生日券叠加满减，统一换成 200 元无门槛券，等明远拍板。',
-                projectName: '星河会员体系',
-              },
-            ];
-          } else if (text.includes('海外') || text.includes('返利')) {
-            answerStatus = 'insufficient_evidence';
-            thoughtSummary = '证据不足 · 当前可见知识库无确切结论';
-            replyContent =
-              '当前知识库与你可访问的项目记录中未检索到该问题的明确结论。为防止编造，暂不提供推测数据。';
-            citations = undefined;
-          } else if (text.includes('补贴') || text.includes('门槛')) {
-            answerStatus = 'answered';
-            thoughtSummary = '已回答 · 命中星河会员补贴与审批规范 v1';
-            replyContent =
-              '当前星河会员体系单笔补贴超过 **`¥1,000`** 需提交总监审批，`¥1,000` 及以下由项目组长直接审批通过。';
-            citations = [
-              {
-                id: `cit_sub_${Date.now().toString(36)}`,
-                targetType: 'document',
-                targetId: 'doc-xh-subsidy',
-                sourceTitle: '星河会员补贴与审批规范 (v1)',
-                snippet: '第三条：单笔用户补贴金额超过 ¥1,000（不含）时，须经业务总监线上审批后方可发放。',
-                projectName: '星河会员体系',
-                docVersion: 'v1',
-              },
-            ];
-          }
-
-          resolve({
-            id: `msg_${Date.now().toString(36)}`,
-            role: 'assistant',
-            content: replyContent,
-            createdAt: nowTime,
-            workedDuration: `Worked for ${seconds}s`,
-            thoughtSummary,
-            answerStatus,
-            citations,
-            timeline,
-          });
-        }, delayMs);
+    async askQuestion({ userId, teamId, content }) {
+      const sample = getRecordedDemoAnswer(content, visibleDemoSessions(userId, teamId));
+      const createdAt = new Date().toLocaleTimeString('zh-CN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
       });
+      const id = `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      if (sample) return { ...structuredClone(sample), id, createdAt };
+      return {
+        id,
+        role: 'assistant',
+        content: '当前是离线演示，尚未收录这个问题的回答。可以试试 Chat 历史里的示例问题。',
+        createdAt,
+        answerStatus: 'insufficient_evidence',
+      };
     },
     async renameSession() {
       // 原型状态已由 Zustand Store 实时更新
@@ -763,13 +617,7 @@ export const coreMockService: ICoreServices = {
         return [];
       }
       const visibleProjects = new Set(getUserVisibleProjectNames(team, user.id));
-      return mockSpaceItems
-        .filter((item) => {
-          if (item.teamId !== team.id) return false;
-          // 空数组表示未设置范围（原型保留可见便于继续分配）；「通用」全员可见；指定项目时参与任一项目可见
-          if (item.tags.length === 0 || item.tags.includes('通用')) return true;
-          return item.tags.some((projName) => visibleProjects.has(projName));
-        })
+      return visibleSpaceItems(teamId, visibleProjects)
         .sort((a, b) => b.updatedOrder - a.updatedOrder)
         .map((item) => ({
           ...item,
@@ -784,14 +632,7 @@ export const coreMockService: ICoreServices = {
         return { team: [], personal: [] };
       }
       const visibleProjectNames = getUserVisibleProjectNames(team, user.id);
-      const visibleProjectSet = new Set(visibleProjectNames);
-      const visibleItems = mockSpaceItems.filter(
-        (item) =>
-          item.teamId === team.id &&
-          (item.tags.length === 0 ||
-            item.tags.includes('通用') ||
-            item.tags.some((p) => visibleProjectSet.has(p))),
-      );
+      const visibleItems = visibleSpaceItems(teamId, new Set(visibleProjectNames));
       const personalSet = new Set<string>();
       for (const item of visibleItems) {
         for (const tag of item.personalTags) personalSet.add(tag);

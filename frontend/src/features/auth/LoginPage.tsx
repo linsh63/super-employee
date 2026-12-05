@@ -6,12 +6,13 @@ import { useAuthStore } from '@/stores/useAuthStore';
 export function LoginPage() {
   const navigate = useNavigate();
   const { demoUsers, switchDemoUser, loginWithCredentials } = useAuthStore();
+  const demoName = demoUsers[0]?.name;
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await loginWithCredentials(username || '林小鱼', password);
+    await loginWithCredentials(username || demoName || '', password);
     navigate('/chat', { replace: true });
   };
 
@@ -34,7 +35,7 @@ export function LoginPage() {
           <input
             value={username}
             onChange={(e) => setUsername(e.target.value)}
-            placeholder="账号（如 林小鱼）"
+            placeholder={demoName ? `账号（如 ${demoName}）` : '邮箱'}
             style={{
               backgroundColor: 'var(--se-composer-bg)',
               borderColor: 'var(--se-divider)',
