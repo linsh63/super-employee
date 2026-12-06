@@ -18,6 +18,8 @@ import {
   SEED_TEAMS,
   SEED_USERS,
 } from '@/services/mock/seed';
+import { DEMO_REPLAYS } from '@/services/mock/seed/demoReplays';
+import type { ChatStreamUpdate } from '@/types/domain';
 import type {
   AiMessage,
   AiSession,
@@ -102,6 +104,30 @@ function getRecordedDemoAnswer(content: string, sessions: AiSession[]): AiMessag
     }
   }
   return null;
+}
+
+async function replayDemoAnswer(message: AiMessage, onUpdate?: (update: ChatStreamUpdate) => void) {
+  if (!onUpdate) return;
+  const recording = DEMO_REPLAYS[message.id];
+  if (recording) {
+    let previous = 0;
+    for (const frame of recording.frames) {
+      await new Promise<void>((resolve) => window.setTimeout(resolve, Math.max(0, frame.ms - previous) / 4));
+      onUpdate(structuredClone(frame.update));
+      previous = frame.ms;
+    }
+    return;
+  }
+  for (const step of message.progress ?? []) onUpdate({ type: 'progress', ...step });
+  if (message.summary) onUpdate({ type: 'summary', text: message.summary });
+  if (message.answerParts?.length) {
+    for (const part of message.answerParts) {
+      onUpdate({
+        type: 'part', ...part,
+        citations: (message.citations ?? []).filter((citation) => part.citationIds.includes(citation.id)),
+      });
+    }
+  } else onUpdate({ type: 'delta', text: message.content });
 }
 
 function todayDateLabel(): string {
@@ -550,22 +576,28 @@ export const coreMockService: ICoreServices = {
     },
   },
   chat: {
-    async listSessions(userId: string) {
-      return structuredClone(visibleDemoSessions(userId));
+    async listSessions(userId: string, teamId?: string) {
+      return structuredClone(visibleDemoSessions(userId, teamId));
     },
     async listOnboardingPrompts(userId) {
       const visible = new Set(visibleDemoSessions(userId).map((session) => session.id));
       return SEED_ONBOARDING_PROMPTS.filter((prompt) => visible.has(prompt.id));
     },
-    async askQuestion({ userId, teamId, content }) {
-      const sample = getRecordedDemoAnswer(content, visibleDemoSessions(userId, teamId));
+    async askQuestion({ userId, teamId, sessionId, content, onUpdate }) {
+      const sessions = visibleDemoSessions(userId, teamId);
+      const selected = sessions.find((session) => session.id === sessionId);
+      const preferred = selected ? [selected, ...sessions.filter((session) => session !== selected)] : [...sessions].reverse();
+      const sample = getRecordedDemoAnswer(content, preferred);
       const createdAt = new Date().toLocaleTimeString('zh-CN', {
         hour: '2-digit',
         minute: '2-digit',
         hour12: false,
       });
       const id = `msg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-      if (sample) return { ...structuredClone(sample), id, createdAt };
+      if (sample) {
+        await replayDemoAnswer(sample, onUpdate);
+        return { ...structuredClone(sample), id, createdAt };
+      }
       return {
         id,
         role: 'assistant',

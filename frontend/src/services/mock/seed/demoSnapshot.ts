@@ -1,5 +1,5 @@
-// Offline fixture derived from the isolated e-commerce demo and saved Chat rehearsals.
-// External identities and group IDs are replaced with local demo identifiers.
+// Offline export of recorded demo conversations and their complete source documents.
+// Demo group and member identifiers are local presentation aliases.
 import type { AiSession, SpaceItem, TeamWorkspace, UserProfile } from '@/types/domain';
 
 export const DEMO_TEAM: TeamWorkspace = {
@@ -1250,34 +1250,6 @@ export const DEMO_USERS: UserProfile[] = [
 ];
 
 export const DEMO_SPACE_ITEMS: SpaceItem[] = [
-  {
-    "id": "demo-618-kpi-confirmation",
-    "teamId": "team-ecommerce-demo",
-    "type": "group_chat",
-    "title": "618大促上线 · KPI 确认群消息",
-    "content": "运营负责人已确认，618 的 KPI 从 10% 调整为 20%。",
-    "projectId": "proj-campaign-618",
-    "tags": [
-      "618大促上线"
-    ],
-    "personalTags": [],
-    "sourceKind": "external_auto",
-    "authorName": "飞书群同步",
-    "authorAvatarText": "飞",
-    "authorAvatarColor": "info",
-    "sourceDetail": "飞书群同步 · 顾明远（彩排回放）",
-    "updatedAt": "2026-12-04 14:08",
-    "updatedOrder": 1796364485,
-    "messageHeader": {
-      "author": "顾明远",
-      "sentAt": "2026-12-04T14:08:05+08:00"
-    },
-    "originScopeTag": "618大促上线",
-    "sizeLabel": "63 B",
-    "ingestState": "ready",
-    "editable": false,
-    "assignable": false
-  },
   {
     "editable": true,
     "assignable": true,
@@ -3303,271 +3275,662 @@ export const DEMO_SPACE_ITEMS: SpaceItem[] = [
     "id": "demo-source-f26bca195037",
     "teamId": "team-ecommerce-demo",
     "projectId": "proj-campaign-flagship"
+  },
+  {
+    "title": "618大促上线 · 项目群.txt",
+    "type": "group_chat",
+    "content": "[2026-06-02T15:09:00+08:00] campaign-618-owner：后续我盯优惠券发放配置这块，满减档位按策划案来，上线前再整体过一遍，有卡点我提前说。\n\n[2026-06-02T15:10:00+08:00] campaign-618-member：共享下素材状态：社交海报已定稿，图标集已交付，首页banner和团队照还挂在待定/待拍摄。\n\n[2026-06-02T15:11:00+08:00] campaign-618-member：问下首页弹窗和消息中心推送用的是同一套文案吗？确认了我好去排站内资源。\n\n[2026-06-02T15:12:00+08:00] campaign-618-owner：文案可以复用，但站内推送频次要压住；策划案里社群是每日提醒，站内别跟着叠太多条。\n\n[2026-06-02T15:13:00+08:00] campaign-618-member：签到和邀请好友这两个玩法我这边先按策划案的规则走：签到连续可翻倍、积分兑会员或周边，邀请双方各得15天会员，页面和权益配置有结果我再说一声。\n\n[2026-06-02T15:14:00+08:00] campaign-618-member：后续我把卡在定稿的物料列一版清单，重点标首页banner和团队照，方便设计对节点、我这边排推文时间。\n\n[2026-06-02T15:16:00+08:00] campaign-618-member：请教下活动参与率30%这个目标，活动页的点击埋点现在加了没？没加统计口径就对不上。\n\n[2026-06-02T15:17:00+08:00] campaign-618-member：口径按策划案走：参与率就是点击活动页面的用户占比，埋点照这个来就行，别另起一套。\n\n[2026-06-02T15:18:00+08:00] campaign-618-owner：跟进下邀请玩法：策划案写的是老用户邀请新用户注册并完成首次任务、双方各得15天会员，权益配置这块我盯进度。\n\n[2026-06-02T15:19:00+08:00] campaign-618-member：好，测试结果出来后我接着排站外的公众号推文、朋友圈海报和合作KOL转发。\n\n[2026-06-02T15:20:00+08:00] campaign-618-member：618活动方案我看了，主题是年中狂欢感恩回馈，面向所有注册用户，重点活跃用户和付费用户。\n\n[2026-06-02T15:21:00+08:00] campaign-618-owner：问一下，签到积分这块兑换会员时长和周边，是走现成积分体系还是要单开一套？如果单开，配置工作量得提前算进去。\n\n[2026-06-02T15:22:00+08:00] campaign-618-member：看方案里核心玩法一共四块：签到、限时券、邀请好友、社群福利。建议各自先领一块，把规则细节确认后再报配置需求。\n\n[2026-06-02T15:23:00+08:00] campaign-618-member：邀请好友这块规则是双方各得15天会员，前提是新用户注册并完成首次任务，这两条得一起写进配置说明。\n\n[2026-06-02T15:24:00+08:00] campaign-618-owner：下一步麻烦把站内三处资源位排期拉出来，首页弹窗、消息中心推送、个人中心banner各占什么时间段，我好对着准备素材。\n\n[2026-06-02T15:25:00+08:00] campaign-618-member：站外部分也同步下：公众号推文、朋友圈海报、合作KOL转发三条线。社群那边计划每天发提醒，别漏掉时间点。\n\n[2026-06-02T15:26:00+08:00] campaign-618-member：限时券每天发两场，满减门槛两个档位，限量抢的话库存和发放节奏谁来定？这块不清楚容易出问题。\n\n[2026-06-02T15:27:00+08:00] campaign-618-owner：对，券是分10点和16点两场发，数量得提前锁，发券页和活动页的入口也要对齐，不然用户找不到。\n\n[2026-06-02T15:28:00+08:00] campaign-618-member：我这边社群提醒话术按方案里的社群专属福利先起个草，免单名额限年费用户这条先标出来。\n\n[2026-06-02T15:29:00+08:00] campaign-618-member：跟一下：KOL名单确认后发群里，社群每日提醒的排班也贴一下，方便大家提前对时间。\n\n[2026-06-02T15:30:00+08:00] campaign-618-owner：把方案里的三个目标也同步下：活动期间DAU增长20%，新增付费用户100人，参与率达到30%，后面复盘对照着看。\n\n[2026-06-02T15:31:00+08:00] campaign-618-member：参与率的口径再确认下，按点击活动页面的用户占比算的话，页面访问数据得提前埋好，不然复盘缺数。\n\n[2026-06-02T15:32:00+08:00] campaign-618-member：按方案原文对齐一下：618回馈活动主题是TeamSync 618年中狂欢、感恩回馈，玩法包含每日签到领积分、限时折扣券、邀请好友和社群专属福利。先统一这个口径，再各自推进主责部分。\n\n[2026-06-02T15:33:00+08:00] campaign-618-owner：站内推广渠道已按方案列出：首页弹窗、消息中心推送、个人中心banner，接下来逐项核对每个入口的物料是否到位。\n\n[2026-06-02T15:34:00+08:00] campaign-618-member：后续跟进邀请好友这块：方案写的是新用户注册并完成首次任务后双方各得15天会员，先把首次任务的口径确认清楚，再对外发布。\n\n[2026-06-02T15:35:00+08:00] campaign-618-member：共享已有信息：活动时间从2025年6月1日00:00到6月18日23:59，所有推文、海报和社群提醒的文案都统一跟这个时间口径走。\n\n[2026-06-02T15:36:00+08:00] campaign-618-owner：执行上有个疑问：满减券是满300减50、满500减100，每天10点和16点两场限量抢，两场的券量怎么分配，需要先定下来再排发放物料。\n\n[2026-06-02T15:37:00+08:00] campaign-618-member：回应一下参与率口径：活动参与率指点击活动页面的用户占比，目标达到30%，所以活动页点击链路要单独盯，签到和领券入口尽量前置。\n\n[2026-06-02T15:38:00+08:00] campaign-618-member：社群渠道按方案有微信群和企业微信社群，每日提醒会跟进；社群抽奖只限年费用户参与，免单名额按原文口径准备。\n\n[2026-06-02T15:39:00+08:00] campaign-618-owner：跟进一下站外渠道：微信公众号推文、朋友圈海报和合作KOL转发，这三块都要提前出稿并排期，别都挤到活动开始那几天。\n\n[2026-06-02T15:40:00+08:00] campaign-618-member：同步已有信息：连续签到可获得双倍积分，积分可兑换会员时长或周边，兑换规则沿用方案原文，不另起一套标准。\n\n[2026-06-02T15:41:00+08:00] campaign-618-member：执行中的疑问：新增付费用户100人的目标，是只算活动期间新转化的，还是也含此前已注册未付费的？统计口径需要先统一再报数。\n\n[2026-06-02T15:42:00+08:00] campaign-618-owner：基于方案回应：日活跃用户增长20%按活动期间口径统计，和付费转化目标分开看，两个指标各报各的，不要混在一起算。\n\n[2026-06-02T15:43:00+08:00] campaign-618-member：第一步先按方案原文把四个玩法逐条列成清单：每日签到领积分、限时折扣券、邀请好友、社群专属福利，再对着清单确认各玩法的物料准备情况。\n\n[2026-06-02T15:56:00+08:00] campaign-618-member：大家注意，这次618活动页的优惠券发放逻辑和去年不一样了，满减券限量的阈值有没有人清楚具体数字？\n\n[2026-06-02T15:57:00+08:00] campaign-618-owner：方案里写的是满300减50和满500减100，每天10点和16点两场，限量抢，后台要提前配好库存。\n\n[2026-06-02T15:58:00+08:00] campaign-618-member：签到积分这边的双倍规则我再看一遍原文，兑换会员时长和周边两种都要支持。\n\n[2026-06-02T15:59:00+08:00] campaign-618-member：邀请好友得会员那个功能，记得把奖励发放逻辑和用户系统对齐，别漏了双方各15天。\n\n[2026-06-02T16:00:00+08:00] campaign-618-owner：站内推广渠道按方案走：首页弹窗、消息中心推送、个人中心banner，三处都要排上。\n\n[2026-06-02T16:01:00+08:00] campaign-618-member：社群专属福利的抽奖免单名额，是只限年费用户吗？还是所有付费用户都能参与？\n\n[2026-06-02T16:02:00+08:00] campaign-618-member：方案原文写的是免单名额限年费用户，社群福利这块按这个口径来就行。\n\n[2026-06-02T16:03:00+08:00] campaign-618-owner：站外这块拆一下：公众号推文、朋友圈海报、合作KOL转发三条线，各自认领一下。\n\n[2026-06-02T16:04:00+08:00] campaign-618-member：KOL转发这条线谁来跟？需要先把合作名单和内容形式对齐，再进排期。\n\n[2026-06-02T16:05:00+08:00] campaign-618-member：活动目标是DAU增长20%，新增付费100人，参与率30%，大家做方案时对一下指标。\n\n[2026-06-02T16:06:00+08:00] campaign-618-owner：每日签到的双倍积分，连续签到第几天开始触发？规则文档里没写清楚。\n\n[2026-06-02T16:07:00+08:00] campaign-618-member：规则文档只说了连续签到双倍，具体第几天触发需要产品再明确，我先按连续第3天开始设计。\n\n[2026-06-02T16:09:00+08:00] campaign-618-owner：邀请好友联调完记得同步一下，我这边好安排回归测试，免得卡在最后。\n\n[2026-06-02T16:11:00+08:00] campaign-618-member：折扣券是每天10点和16点各发一批吗？限量的数量配置有没有确认过？\n\n[2026-06-02T16:14:00+08:00] campaign-618-member：海报出图后我马上安排朋友圈转发，KOL那边也同步去对接档期。\n\n[2026-06-02T16:15:00+08:00] campaign-618-owner：社群这块每天要发提醒，企业微信和微信群都得覆盖，记得排个值班表。\n\n[2026-06-02T16:16:00+08:00] campaign-618-member：社群抽奖免单名额只限年费用户，这个资格校验是在活动页做还是后台判断？\n\n[2026-06-02T16:17:00+08:00] campaign-618-member：按方案是限定年费用户参与，资格校验建议放在抽奖入口，后台再兜底。\n\n[2026-06-02T16:20:00+08:00] campaign-618-member：各位，618用户回馈活动方案简版已出，主题是TeamSync 618年中狂欢感恩回馈，面向所有注册用户，重点活跃用户和付费用户。核心玩法有四个：每日签到领积分、限时折扣券、邀请好友奖励、社群专属福利。大家先看方案，明天会上过分工。\n\n[2026-06-02T16:21:00+08:00] campaign-618-owner：限时折扣券写的是每日10点/16点发放、限量抢，但没写每档发多少张。这个量级谁来定？得先有数才能排开发。\n\n[2026-06-02T16:22:00+08:00] campaign-618-member：方案里付费转化目标是新增付费用户100人，折扣券量级可以拿这个目标反推着估。运营先按目标拆一版，技术再对齐。\n\n[2026-06-02T16:24:00+08:00] campaign-618-owner：明天下午集中评审站内物料，顺便把邀请好友奖励的规则细节过一遍，相关材料提前发群里。\n\n[2026-06-02T16:26:00+08:00] campaign-618-member：压测安排在什么时候？方案里DAU增长20%、活动参与率30%两个目标，压测要不要按峰值来模拟？\n\n[2026-06-02T16:29:00+08:00] campaign-618-member：社群每日提醒的话术明天评审时一起过，确认后按活动周期从6月1日开始排每日推送。\n\n[2026-06-02T16:31:00+08:00] campaign-618-member：兑换流程改动会影响上线吗？连续签到双倍积分的规则要不要跟着调？需要产品先评估一版改动范围。\n\n[2026-06-02T16:44:00+08:00] campaign-618-member：首页banner还在待定稿，我继续跟设计那边进度，定稿后立刻同步。\n\n[2026-06-02T16:45:00+08:00] campaign-618-owner：活动方案我过了一遍，签到这块是连续签到给双倍积分，积分能兑会员时长或周边，运营可以先按这个备文案。\n\n[2026-06-02T16:46:00+08:00] campaign-618-member：优惠券是10点和16点两个时段各发一次，还是只发其中一个？限量抢的量怎么定？\n\n[2026-06-02T16:47:00+08:00] campaign-618-member：方案里写的就是每日10点/16点两个时段发放满减券，满300减50和满500减100两档，按这个准备就行。\n\n[2026-06-02T16:48:00+08:00] campaign-618-owner：素材这边社交媒体海报已定稿、图标集已交付，就差官网首页的主视觉banner还在等定稿。\n\n[2026-06-02T16:49:00+08:00] campaign-618-member：首页banner定稿后麻烦同步一声，我这边要接着核对站内弹窗和消息推送的排期。\n\n[2026-06-02T16:50:00+08:00] campaign-618-member：推广渠道方案里分了站内、站外和社群三块，社群这块是微信群和企业微信社群每日提醒。\n\n[2026-06-02T16:51:00+08:00] campaign-618-owner：邀请好友那个15天会员是双方各得，但新用户的首次任务具体指什么，系统怎么判定完成？\n\n[2026-06-02T16:52:00+08:00] campaign-618-member：按方案原文，邀请奖励条件是注册并完成首次任务，我先把首次任务的定义整理出来再对一遍。\n\n[2026-06-02T16:53:00+08:00] campaign-618-member：站内推广这边首页弹窗、消息中心推送和个人中心banner三处都要上，素材我在按渠道分别准备。\n\n[2026-06-02T16:54:00+08:00] campaign-618-owner：首页弹窗素材做好后先发出来预览一下，确认没问题再安排上线。\n\n[2026-06-02T16:55:00+08:00] campaign-618-member：站外渠道是微信公众号推文、朋友圈海报和合作KOL转发，这三块的物料清单我整理好了，稍后发群里。\n\n[2026-06-02T16:56:00+08:00] campaign-618-member：问一下，这次618活动预热期的社交媒体预告时间点，是按之前产品发布策划里那种三次预告来，还是另定？我看资料里写的是3月1、8、15号，现在618是不是得重新排？\n\n[2026-06-02T16:57:00+08:00] campaign-618-owner：我翻了下之前的618方案，里面推广渠道有站内首页弹窗、消息中心推送和个人中心banner，站外是公众号推文加朋友圈海报，咱们这次是不是也先按这几个渠道准备素材？\n\n[2026-06-02T16:58:00+08:00] campaign-618-member：进度同步：主视觉海报还在等定稿，社交媒体海报已经定稿了，图标集也交付了。关于我们页面的团队照片还没拍，得赶紧约时间。\n\n[2026-06-02T16:59:00+08:00] campaign-618-member：后续跟进参考之前发布策划的节奏，把预热到正式发布再到收尾的阶段表先拉出来，各阶段动作对一遍，看618这边怎么排。\n\n",
+    "tags": [
+      "618大促上线"
+    ],
+    "personalTags": [],
+    "sourceKind": "upload",
+    "authorName": "群聊归档",
+    "authorAvatarText": "群",
+    "authorAvatarColor": "info",
+    "sourceDetail": "历史群聊记录",
+    "sizeLabel": "14104 B",
+    "updatedAt": "2026-06-02 15:09",
+    "updatedOrder": 1780384140.0,
+    "ingestState": "ready",
+    "editable": false,
+    "assignable": false,
+    "originScopeTag": "618大促上线",
+    "speakerNames": {
+      "campaign-618-member": "程晓",
+      "campaign-618-owner": "林岚"
+    },
+    "id": "demo-source-226de0ef77b3",
+    "teamId": "team-ecommerce-demo",
+    "projectId": "proj-campaign-618"
+  },
+  {
+    "title": "旗舰店季度推广 · 项目群.txt",
+    "type": "group_chat",
+    "content": "[2026-06-02T15:00:00+08:00] campaign-flagship-owner：季度推广的历史指标参考发群里了，上期注册会员数128人、企业用户8家，大家先看下结构。\n\n[2026-06-02T15:01:00+08:00] campaign-flagship-member：当期推广的硬性指标是沿用历史类别还是重新定？内容建设和推广效果哪个先排？\n\n[2026-06-02T15:02:00+08:00] campaign-flagship-member：看历史数据，资讯文章和专题制作完成率偏低，建议当期优先保障内容产出，流量跟着内容走。\n\n[2026-06-02T15:03:00+08:00] campaign-flagship-owner：我这边的友情链接按历史参考推进，新增数量待定，外部发帖已覆盖主要论坛和博客。\n\n[2026-06-02T15:04:00+08:00] campaign-flagship-member：下周同步会前，大家把各自负责的指标进度填一下，重点看双十一专题进度。\n\n[2026-06-02T15:05:00+08:00] campaign-flagship-member：历史活动运营参考：上期活动参与人数完成值380人、完成率76.0%，后续活动可重点优化参与流程。\n\n[2026-06-02T15:06:00+08:00] campaign-flagship-owner：当期活动策划数量目标还没定，是按历史2个来准备吗？\n\n[2026-06-02T15:07:00+08:00] campaign-flagship-member：先参考历史2个活动策划来筹备，双十一算一个，另一个等指标确认后再定。\n\n[2026-06-02T15:09:00+08:00] campaign-flagship-owner：友情链接目前27个，还差3个高质量目标，候选名单我下午整理好发出来，大家帮忙看看哪些合适。\n\n[2026-06-02T15:10:00+08:00] campaign-flagship-member：同步下考核表数据：注册会员128人、企业用户8家、园区用户6家；网站总IP 42000，日均IP 1615。\n\n[2026-06-02T15:11:00+08:00] campaign-flagship-member：活动参与人数目标500人、当前380人，备注写的是后续活动优化参与流程，这块具体谁牵头、先动哪一步？\n\n[2026-06-02T15:12:00+08:00] campaign-flagship-owner：计划里活动策划目标2个、目前完成1个，双十一系列活动还在筹备中，参与流程优化可以挂在这次活动里一起做。\n\n[2026-06-02T15:13:00+08:00] campaign-flagship-member：软文发布10篇已完成，主流平台覆盖到位；QQ群现在320人，按每周新增20-30人的节奏在走。\n\n[2026-06-02T15:14:00+08:00] campaign-flagship-member：企业用户这边已联系5家潜在客户，下一步盯转化；园区用户继续跟进，有进展随时在群里说。\n\n[2026-06-02T15:15:00+08:00] campaign-flagship-owner：Alexa排名现在68万，目标60万以内，SEO还在持续优化；Google PR值PR4，这项已达标。\n\n[2026-06-02T15:16:00+08:00] campaign-flagship-member：资讯文章还差15篇，集中发还是分散发？双十一专题目前还在制作中，时间上来得及吗？\n\n[2026-06-02T15:17:00+08:00] campaign-flagship-member：按考核表备注，资讯文章最后一周计划发布15篇，建议分几天排开发布，别堆在一天；专题按制作中的节奏推进。\n\n[2026-06-02T15:18:00+08:00] campaign-flagship-owner：外部发帖185条，主要论坛和博客都覆盖了；友情链接还差3个高质量链接，下午的候选名单到了我一起对下。\n\n[2026-06-02T15:19:00+08:00] campaign-flagship-member：会员数接近目标，备注是最后一周冲刺，大家把拉新动作排进本周日程；企业用户和园区用户继续跟进转化。\n\n[2026-06-02T16:08:00+08:00] campaign-flagship-member：双十一专题进度报一下：框架搭好了，商品楼层还在填，今天能出初稿。\n\n[2026-06-02T16:09:00+08:00] campaign-flagship-owner：专题初稿出来后我接着对一遍链接和活动页入口，别漏了主推品。\n\n[2026-06-02T16:10:00+08:00] campaign-flagship-member：季度计划里内容建设这块还差资讯文章和软文，专题和软文都在推进。\n\n[2026-06-02T16:11:00+08:00] campaign-flagship-member：外部发帖还差十几条，论坛和博客要按原清单补齐吗？\n\n[2026-06-02T16:12:00+08:00] campaign-flagship-owner：按季度计划的口径，推广效果里友情链接目标是30个，现在27个，还差3个高质量链接。\n\n[2026-06-02T16:13:00+08:00] campaign-flagship-member：会员这块今天到128人，离150人还差一截，最后一周得冲一下。\n\n[2026-06-02T16:14:00+08:00] campaign-flagship-member：企业用户已联系5家潜在客户，后面继续跟，园区用户也在持续跟进。\n\n[2026-06-02T16:15:00+08:00] campaign-flagship-owner：流量数据同步下：网站总IP四万二，日均一千六百多，国庆假期影响还在。\n\n[2026-06-02T16:16:00+08:00] campaign-flagship-member：QQ群每周新增二三十人，活动参与流程要不要一起优化？\n\n[2026-06-02T16:17:00+08:00] campaign-flagship-member：活动运营目标是2个、参与500人，现在1个、380人，双十一系列还在筹备。\n\n[2026-06-02T16:18:00+08:00] campaign-flagship-owner：SEO这边Alexa排名68万，还在60万以外的区间，继续优化。\n\n[2026-06-02T16:19:00+08:00] campaign-flagship-member：明天我把专题和软文的完成情况汇总一版，再对下剩余缺口。\n\n[2026-06-02T16:32:00+08:00] campaign-flagship-member：季度计划里用户增长那块，注册会员数目标150人，现在完成128人，完成率85.3%，最后一周得冲刺一下。\n\n[2026-06-02T16:33:00+08:00] campaign-flagship-owner：企业用户数目前8家，目标10家，备注里写了已联系5家潜在客户，这5家可以再逐个对一下需求。\n\n[2026-06-02T16:34:00+08:00] campaign-flagship-member：友情链接还差3个高质量链接，大家有资源推荐吗？\n\n[2026-06-02T16:35:00+08:00] campaign-flagship-member：资讯文章数量目标80篇，目前65篇，最后一周计划发布15篇，选题先按这个量来对。\n\n[2026-06-02T16:36:00+08:00] campaign-flagship-owner：双十一专题制作中，但专题制作数量目标2个，目前才1个，时间有点紧，能协调资源吗？\n\n[2026-06-02T16:37:00+08:00] campaign-flagship-member：网站总IP目标50000，现在42000，受国庆假期影响，后续得提升流量。\n\n[2026-06-02T16:38:00+08:00] campaign-flagship-member：活动参与人数当前完成值380人，目标500人，后续活动优化参与流程。\n\n[2026-06-02T16:39:00+08:00] campaign-flagship-owner：外部发帖数量185条，目标200条，还差15条，覆盖主要论坛和博客，谁有空补一下？\n\n[2026-06-02T16:40:00+08:00] campaign-flagship-member：QQ群人数320人，目标400人，备注写的是每周新增20-30人，先按这个拉新节奏推进。\n\n[2026-06-02T16:41:00+08:00] campaign-flagship-member：软文发布数量10篇，目标12篇，主流平台已发，剩下2篇发哪里？\n\n[2026-06-02T16:42:00+08:00] campaign-flagship-owner：Alexa排名目前68万，目标60万以内，完成率88.2%，持续优化SEO。\n\n[2026-06-02T16:43:00+08:00] campaign-flagship-member：园区用户数6家，目标8家，持续跟进中，有进展同步。\n\n",
+    "tags": [
+      "旗舰店季度推广"
+    ],
+    "personalTags": [],
+    "sourceKind": "upload",
+    "authorName": "群聊归档",
+    "authorAvatarText": "群",
+    "authorAvatarColor": "info",
+    "sourceDetail": "历史群聊记录",
+    "sizeLabel": "6970 B",
+    "updatedAt": "2026-06-02 15:00",
+    "updatedOrder": 1780383600.0,
+    "ingestState": "ready",
+    "editable": false,
+    "assignable": false,
+    "originScopeTag": "旗舰店季度推广",
+    "speakerNames": {
+      "campaign-flagship-member": "周景行",
+      "campaign-flagship-owner": "沈悦"
+    },
+    "id": "demo-source-a21930b6d50f",
+    "teamId": "team-ecommerce-demo",
+    "projectId": "proj-campaign-flagship"
+  },
+  {
+    "title": "618 项目周会（测试）",
+    "type": "meeting",
+    "content": "## 飞书会议摘要\n\n会议字幕记录：林思涵提到，早先测试周会确认，618上线演练改到周四下午3点。属于转述早先周会的口径，字幕未说明该项是否已在本次会议再次确认或作出最终决定；林思涵姓名写法如与其他材料不一致需转写待核实。无其他决定、待跟进事项或限制条件信息。\n\n## 会中原文\n\n林思涵：那场测试周会确认，618上线演练改到周四下午3点。",
+    "tags": [
+      "618大促上线"
+    ],
+    "personalTags": [],
+    "sourceKind": "external_auto",
+    "authorName": "飞书会议",
+    "authorAvatarText": "飞",
+    "authorAvatarColor": "info",
+    "sourceDetail": "飞书会议",
+    "sizeLabel": "470 B",
+    "updatedAt": "2026-12-05 00:40",
+    "updatedOrder": 1796402444.337,
+    "ingestState": "ready",
+    "editable": false,
+    "assignable": false,
+    "id": "demo-source-b108c35c8bae",
+    "teamId": "team-ecommerce-demo",
+    "projectId": "proj-campaign-618"
+  },
+  {
+    "title": "618大促上线 · KPI 确认群消息",
+    "type": "group_chat",
+    "content": "运营负责人已确认，618 的 KPI 从 10% 调整为 20%。",
+    "tags": [
+      "618大促上线"
+    ],
+    "personalTags": [],
+    "sourceKind": "external_auto",
+    "authorName": "飞书群同步",
+    "authorAvatarText": "飞",
+    "authorAvatarColor": "info",
+    "sourceDetail": "飞书群同步 · 顾明远",
+    "sizeLabel": "63 B",
+    "updatedAt": "2026-12-06 10:26",
+    "updatedOrder": 1796523965.1413236,
+    "ingestState": "ready",
+    "editable": false,
+    "assignable": false,
+    "originScopeTag": "618大促上线",
+    "messageHeader": {
+      "author": "顾明远",
+      "sentAt": "2026-12-06T10:26:05+08:00"
+    },
+    "id": "demo-source-5e42e6a287a6",
+    "teamId": "team-ecommerce-demo",
+    "projectId": "proj-campaign-618"
   }
 ];
 
 export const DEMO_SESSIONS: AiSession[] = [
   {
-    "id": "demo-chat-discount",
-    "title": "618 满减券发放规则",
+    "id": "demo-chat-01",
+    "title": "1-闲聊",
     "category": "general",
-    "projectLabel": "618大促上线",
-    "updatedAt": "2026-12-04 07:01",
+    "updatedAt": "演示 01",
     "ownerUserId": "user-newhire",
     "messages": [
       {
-        "id": "discount-question",
+        "id": "demo-answer-01-01-question",
         "role": "user",
-        "content": "618大促上线项目的满减券几点发？有哪几档？",
-        "createdAt": "07:01",
-        "dateGroupLabel": "2026-12-04"
+        "content": "你好",
+        "createdAt": "10:19",
+        "dateGroupLabel": "2026-12-06"
       },
       {
-        "id": "discount-answer",
+        "id": "demo-answer-01-01",
         "role": "assistant",
-        "content": "根据《2025年618活动方案.md》的核心玩法，限时折扣券（满减券）在每日10点和16点发放，限量抢。\n\n满减券共两档：满300减50、满500减100。\n\n该方案的618活动时间为2025年6月1日00:00至6月18日23:59，上述发放时间为该方案下的安排。",
-        "createdAt": "07:01",
-        "answerStatus": "answered",
+        "content": "你好！我可以帮你查找团队的项目、文档、会议或聊天记录中的信息，也可以协助你在工作区里执行操作。有什么需要帮忙的吗？",
+        "createdAt": "10:19",
+        "citations": [],
+        "progress": [
+          {
+            "stage": "request_classification",
+            "status": "completed",
+            "request_type": "reply"
+          }
+        ],
+        "workedDuration": "Worked for 2s",
+        "thoughtSummary": "判断工作范围"
+      }
+    ]
+  },
+  {
+    "id": "demo-chat-02",
+    "title": "2-新员工入职指引",
+    "category": "general",
+    "updatedAt": "演示 02",
+    "ownerUserId": "user-newhire",
+    "messages": [
+      {
+        "id": "demo-answer-02-02-question",
+        "role": "user",
+        "content": "我刚入职，账号什么时候能开？工位和门禁找谁？",
+        "createdAt": "10:24",
+        "dateGroupLabel": "2026-12-06"
+      },
+      {
+        "id": "demo-answer-02-02",
+        "role": "assistant",
+        "content": "账号开通没有固定时间点：按跨域规则，HR 域完成入职（onboarding）流程后，IT 域须同步开通系统账号和邮箱；IT 账号开通必须等 HR 入职审批完成，不可提前创建。所以具体日期取决于你的入职审批何时走完。\n\n工位和门禁找 Admin 域：入职时由 Admin 域分配工位、门禁卡和办公设备；工位分配前需确认你的部门和办公地点信息（来自 Base 域）。",
+        "createdAt": "10:24",
         "citations": [
           {
-            "id": "discount-source-1",
+            "id": "02-02-ref-1",
+            "targetId": "demo-source-4f9d9a8c2d1f",
+            "targetType": "document",
+            "sourceTitle": "团队通用 · 历史参考 3（003）.md",
+            "snippet": "- 新员工入职时，HR 域完成 onboarding 流程后，IT 域须同步开通系统账号和邮箱。",
+            "projectName": "通用"
+          }
+        ],
+        "progress": [
+          {
+            "stage": "request_classification",
+            "status": "completed",
+            "request_type": "work"
+          },
+          {
+            "stage": "authorization_scope",
+            "status": "completed",
+            "project_count": 1
+          },
+          {
+            "stage": "context_selection",
+            "status": "completed",
+            "project_count": 1
+          },
+          {
+            "stage": "intent_recognition",
+            "status": "completed"
+          },
+          {
+            "stage": "evidence_retrieval",
+            "status": "completed",
+            "evidence_count": 10
+          },
+          {
+            "stage": "reading_sources",
+            "status": "completed",
+            "source_names": [
+              "团队通用 · 历史参考 3（003）.md",
+              "团队通用 · 历史参考 2（002）.md",
+              "团队通用 · 历史参考 1（001）.md",
+              "未Juan文档.md"
+            ]
+          },
+          {
+            "stage": "answer_generation",
+            "status": "completed"
+          },
+          {
+            "stage": "citation_verification",
+            "status": "completed"
+          },
+          {
+            "stage": "summarizing",
+            "status": "completed"
+          }
+        ],
+        "workedDuration": "Worked for 26s",
+        "thoughtSummary": "已确认是工作问题\n确认权限 · 1 个项目范围\n定位项目 · 1 个项目范围\n理解问题\n检索资料 · 10 条证据\n读取 团队通用 · 历史参考 3（003）.md、团队通用 · 历史参考 2（002）.md、团队通用 · 历史参考 1（001）.md、未Juan文档.md\n整理回答\n核对引用\n提炼结论",
+        "answerParts": [
+          {
+            "text": "账号开通没有固定时间点：按跨域规则，HR 域完成入职（onboarding）流程后，IT 域须同步开通系统账号和邮箱；IT 账号开通必须等 HR 入职审批完成，不可提前创建。所以具体日期取决于你的入职审批何时走完。",
+            "citationIds": [
+              "02-02-ref-1"
+            ],
+            "role": "point"
+          },
+          {
+            "text": "工位和门禁找 Admin 域：入职时由 Admin 域分配工位、门禁卡和办公设备；工位分配前需确认你的部门和办公地点信息（来自 Base 域）。",
+            "citationIds": [
+              "02-02-ref-1"
+            ],
+            "role": "point"
+          }
+        ],
+        "summary": "账号须待HR入职审批完成后由IT开通，无固定日期；工位和门禁由Admin域分配。",
+        "answerStatus": "answered"
+      }
+    ]
+  },
+  {
+    "id": "demo-chat-03",
+    "title": "3-入群前｜查 618",
+    "category": "general",
+    "updatedAt": "演示 03",
+    "ownerUserId": "user-newhire",
+    "messages": [
+      {
+        "id": "demo-answer-03-03-question",
+        "role": "user",
+        "content": "618 大促上线项目的满减券几点发？有哪几档？",
+        "createdAt": "10:24",
+        "dateGroupLabel": "2026-12-06"
+      },
+      {
+        "id": "demo-answer-03-03",
+        "role": "assistant",
+        "content": "现有可见记录中没有找到关于“618 大促上线项目”满减券发放时间的内容，无法确认几点发。\n\n现有可见记录中也没有找到满减券的档位信息，无法列出发放档位。",
+        "createdAt": "10:24",
+        "citations": [],
+        "progress": [
+          {
+            "stage": "request_classification",
+            "status": "completed",
+            "request_type": "work"
+          },
+          {
+            "stage": "authorization_scope",
+            "status": "completed",
+            "project_count": 1
+          },
+          {
+            "stage": "context_selection",
+            "status": "completed",
+            "project_count": 1
+          },
+          {
+            "stage": "intent_recognition",
+            "status": "completed"
+          },
+          {
+            "stage": "evidence_retrieval",
+            "status": "completed",
+            "evidence_count": 10
+          },
+          {
+            "stage": "reading_sources",
+            "status": "completed",
+            "source_names": [
+              "团队通用 · 历史参考 1（001）.md",
+              "团队通用 · 历史参考 2（002）.md",
+              "团队通用 · 历史参考 3（003）.md",
+              "未Juan文档.md"
+            ]
+          },
+          {
+            "stage": "answer_generation",
+            "status": "completed"
+          },
+          {
+            "stage": "supplemental_retrieval",
+            "status": "completed",
+            "evidence_count": 10
+          },
+          {
+            "stage": "answer_generation",
+            "status": "skipped"
+          },
+          {
+            "stage": "citation_verification",
+            "status": "skipped"
+          }
+        ],
+        "workedDuration": "Worked for 23s",
+        "thoughtSummary": "已确认是工作问题\n确认权限 · 1 个项目范围\n定位项目 · 1 个项目范围\n理解问题\n检索资料 · 10 条证据\n读取 团队通用 · 历史参考 1（001）.md、团队通用 · 历史参考 2（002）.md、团队通用 · 历史参考 3（003）.md、未Juan文档.md\n整理回答\n补充检索 · 10 条证据",
+        "answerStatus": "insufficient_evidence"
+      }
+    ]
+  },
+  {
+    "id": "demo-chat-04",
+    "title": "4-入群后｜618 满减券",
+    "category": "general",
+    "updatedAt": "演示 04",
+    "ownerUserId": "user-newhire",
+    "messages": [
+      {
+        "id": "demo-answer-04-04-question",
+        "role": "user",
+        "content": "618 大促上线项目的满减券几点发？有哪几档？",
+        "createdAt": "10:20",
+        "dateGroupLabel": "2026-12-06"
+      },
+      {
+        "id": "demo-answer-04-04",
+        "role": "assistant",
+        "content": "618大促上线项目记录中的满减券发放时间为每天10点和16点两个时段，各发一次。\n\n满减券共两档：满300减50、满500减100。",
+        "createdAt": "10:20",
+        "citations": [
+          {
+            "id": "04-04-ref-1",
+            "targetId": "demo-source-226de0ef77b3",
+            "targetType": "group_message",
+            "sourceTitle": "618大促上线 · 项目群.txt",
+            "snippet": "[2026-06-02T16:47:00+08:00] campaign-618-member：方案里写的就是每日10点/16点两个时段发放满减券，满300减50和满500减100两档，按这个准备就行。",
+            "projectName": "618大促上线"
+          },
+          {
+            "id": "04-04-ref-2",
             "targetId": "demo-source-aaef7f8ca90e",
             "targetType": "document",
             "sourceTitle": "2025年618活动方案.md",
             "snippet": "2. **限时折扣券**：每日10点/16点发放满减券（满300减50、满500减100），限量抢。",
             "projectName": "618大促上线"
-          },
-          {
-            "id": "discount-source-2",
-            "targetId": "demo-source-aaef7f8ca90e",
-            "targetType": "document",
-            "sourceTitle": "2025年618活动方案.md",
-            "snippet": "**活动时间**：2025年6月1日 00:00 - 6月18日 23:59",
-            "projectName": "618大促上线"
           }
         ],
+        "progress": [
+          {
+            "stage": "request_classification",
+            "status": "completed",
+            "request_type": "work"
+          },
+          {
+            "stage": "authorization_scope",
+            "status": "completed",
+            "project_count": 21
+          },
+          {
+            "stage": "context_selection",
+            "status": "completed",
+            "project_count": 1
+          },
+          {
+            "stage": "intent_recognition",
+            "status": "completed"
+          },
+          {
+            "stage": "evidence_retrieval",
+            "status": "completed",
+            "evidence_count": 12
+          },
+          {
+            "stage": "reading_sources",
+            "status": "completed",
+            "source_names": [
+              "混源原文片段.txt",
+              "2025年618活动方案.md",
+              "618大促上线 · 历史参考 1（004）.md"
+            ]
+          },
+          {
+            "stage": "answer_generation",
+            "status": "completed"
+          },
+          {
+            "stage": "citation_verification",
+            "status": "completed"
+          },
+          {
+            "stage": "summarizing",
+            "status": "completed"
+          }
+        ],
+        "workedDuration": "Worked for 12s",
+        "thoughtSummary": "已确认是工作问题\n确认权限 · 21 个项目范围\n定位项目 · 1 个项目范围\n理解问题\n检索资料 · 12 条证据\n读取 混源原文片段.txt、2025年618活动方案.md、618大促上线 · 历史参考 1（004）.md\n整理回答\n核对引用\n提炼结论",
         "answerParts": [
           {
-            "text": "根据《2025年618活动方案.md》的核心玩法，限时折扣券（满减券）在每日10点和16点发放，限量抢。",
+            "text": "618大促上线项目记录中的满减券发放时间为每天10点和16点两个时段，各发一次。",
             "citationIds": [
-              "discount-source-1"
-            ]
+              "04-04-ref-1",
+              "04-04-ref-2"
+            ],
+            "role": "point"
           },
           {
             "text": "满减券共两档：满300减50、满500减100。",
             "citationIds": [
-              "discount-source-1"
-            ]
-          },
-          {
-            "text": "该方案的618活动时间为2025年6月1日00:00至6月18日23:59，上述发放时间为该方案下的安排。",
-            "citationIds": [
-              "discount-source-2"
-            ]
+              "04-04-ref-2",
+              "04-04-ref-1"
+            ],
+            "role": "point"
           }
-        ]
+        ],
+        "summary": "618项目记录：满减券每天10点和16点各发一次，共两档：满300减50、满500减100。",
+        "answerStatus": "answered"
       }
     ]
   },
   {
-    "id": "demo-chat-kpi",
-    "title": "618 KPI 调整前后",
+    "id": "demo-chat-05",
+    "title": "5-旗舰店｜查指标表",
     "category": "general",
-    "projectLabel": "618大促上线",
-    "updatedAt": "2026-12-04 14:08",
+    "updatedAt": "演示 05",
     "ownerUserId": "user-newhire",
     "messages": [
       {
-        "id": "kpi-before-question",
-        "role": "user",
-        "content": "618 大促上线的 KPI 定了吗？",
-        "createdAt": "14:02",
-        "dateGroupLabel": "2026-12-04"
-      },
-      {
-        "id": "kpi-before-answer",
-        "role": "assistant",
-        "content": "尚未正式确定。变更前会议记录显示，运营部只是建议把 618 专项 KPI 考核中“预算执行率”指标的权重从 10% 提高到 20%，会议明确这“目前只是建议，还没有定论，需要等 Owner 审核后再算正式口径”。因此目前没有已确认的 KPI 考核口径。\n\n记录中提到的相关量化内容仅为活动目标，而非 KPI 考核口径：2025 年 618 活动方案写明目标为 DAU 增长 20%、新增付费用户 100 人、活动参与率达到 30%。另有材料提及预算金额与分配方案尚未确认，将结合 KPI 考核口径一并讨论。",
-        "createdAt": "14:02",
-        "answerStatus": "answered",
-        "citations": [
-          {
-            "id": "kpi-before-source-1",
-            "targetId": "demo-source-6cf22d3f5098",
-            "targetType": "document",
-            "sourceTitle": "618大促上线 · 变更前会议记录（025）.md",
-            "snippet": "运营部提出，618专项KPI考核中预算执行率指标的权重是否从10%提高到20%，目前只是建议，还没有定论，需要等Owner审核后再算正式口径。",
-            "projectName": "618大促上线"
-          },
-          {
-            "id": "kpi-before-source-2",
-            "targetId": "demo-source-aaef7f8ca90e",
-            "targetType": "document",
-            "sourceTitle": "2025年618活动方案.md",
-            "snippet": "- 增强用户粘性：活动参与率（点击活动页面的用户占比）达到30%",
-            "projectName": "618大促上线"
-          }
-        ],
-        "answerParts": [
-          {
-            "text": "尚未正式确定。变更前会议记录显示，运营部只是建议把 618 专项 KPI 考核中“预算执行率”指标的权重从 10% 提高到 20%，会议明确这“目前只是建议，还没有定论，需要等 Owner 审核后再算正式口径”。因此目前没有已确认的 KPI 考核口径。",
-            "citationIds": [
-              "kpi-before-source-1"
-            ]
-          },
-          {
-            "text": "记录中提到的相关量化内容仅为活动目标，而非 KPI 考核口径：2025 年 618 活动方案写明目标为 DAU 增长 20%、新增付费用户 100 人、活动参与率达到 30%。另有材料提及预算金额与分配方案尚未确认，将结合 KPI 考核口径一并讨论。",
-            "citationIds": [
-              "kpi-before-source-2"
-            ]
-          }
-        ]
-      },
-      {
-        "id": "kpi-after-question",
-        "role": "user",
-        "content": "618 大促上线的 KPI 定了吗？",
-        "createdAt": "14:08"
-      },
-      {
-        "id": "kpi-after-answer",
-        "role": "assistant",
-        "content": "关于 618 专项 KPI，变更前会议记录中运营部只是提出“预算执行率指标权重是否从 10% 提高到 20%”的建议，会议明确“目前只是建议，还没有定论，需要等 Owner 审核后再算正式口径”，即当时尚未形成正式考核口径。\n\n另有一条聊天记录显示，运营负责人已确认 618 的 KPI 从 10% 调整为 20%（该记录被标注为经核实的 Owner 决策，时间为 2026-12-04 14:08:05 CST），这与会议记录中“尚无定论”的表述不一致：会议记录代表会前建议状态，聊天记录则是后续已确认的调整。\n\n需要说明，前述数值均指预算执行率指标的权重；记录中的 DAU 增长 20%、新增付费用户 100 人、活动参与率 30% 是活动目标，并非 KPI 考核口径。",
-        "createdAt": "14:08",
-        "answerStatus": "answered",
-        "citations": [
-          {
-            "id": "kpi-after-source-1",
-            "targetId": "demo-source-6cf22d3f5098",
-            "targetType": "document",
-            "sourceTitle": "618大促上线 · 变更前会议记录（025）.md",
-            "snippet": "运营部提出，618专项KPI考核中预算执行率指标的权重是否从10%提高到20%，目前只是建议，还没有定论，需要等Owner审核后再算正式口径。",
-            "projectName": "618大促上线"
-          },
-          {
-            "id": "kpi-after-source-2",
-            "targetId": "demo-618-kpi-confirmation",
-            "targetType": "group_message",
-            "sourceTitle": "618大促上线 · KPI 确认群消息",
-            "snippet": "运营负责人已确认，618 的 KPI 从 10% 调整为 20%。",
-            "projectName": "618大促上线"
-          },
-          {
-            "id": "kpi-after-source-3",
-            "targetId": "demo-source-db9c59dea3fd",
-            "targetType": "document",
-            "sourceTitle": "618大促上线 · 历史记录 7（016）.md",
-            "snippet": "618的核心玩法为每日签到领积分、限时折扣券、邀请好友得奖励和社群专属福利，活动目标为提升DAU 20%、新增付费用户100人、活动参与率达到30%。",
-            "projectName": "618大促上线"
-          },
-          {
-            "id": "kpi-after-source-4",
-            "targetId": "demo-source-aaef7f8ca90e",
-            "targetType": "document",
-            "sourceTitle": "2025年618活动方案.md",
-            "snippet": "- 促进付费转化：新增付费用户100人",
-            "projectName": "618大促上线"
-          }
-        ],
-        "answerParts": [
-          {
-            "text": "关于 618 专项 KPI，变更前会议记录中运营部只是提出“预算执行率指标权重是否从 10% 提高到 20%”的建议，会议明确“目前只是建议，还没有定论，需要等 Owner 审核后再算正式口径”，即当时尚未形成正式考核口径。",
-            "citationIds": [
-              "kpi-after-source-1"
-            ]
-          },
-          {
-            "text": "另有一条聊天记录显示，运营负责人已确认 618 的 KPI 从 10% 调整为 20%（该记录被标注为经核实的 Owner 决策，时间为 2026-12-04 14:08:05 CST），这与会议记录中“尚无定论”的表述不一致：会议记录代表会前建议状态，聊天记录则是后续已确认的调整。",
-            "citationIds": [
-              "kpi-after-source-2"
-            ]
-          },
-          {
-            "text": "需要说明，前述数值均指预算执行率指标的权重；记录中的 DAU 增长 20%、新增付费用户 100 人、活动参与率 30% 是活动目标，并非 KPI 考核口径。",
-            "citationIds": [
-              "kpi-after-source-3",
-              "kpi-after-source-4"
-            ]
-          }
-        ]
-      }
-    ]
-  },
-  {
-    "id": "demo-chat-flagship",
-    "title": "旗舰店 10 月活动指标",
-    "category": "general",
-    "projectLabel": "旗舰店季度推广",
-    "updatedAt": "2026-12-04 07:01",
-    "ownerUserId": "user-newhire",
-    "messages": [
-      {
-        "id": "flagship-question",
+        "id": "demo-answer-05-66debe50d3a0-question",
         "role": "user",
         "content": "旗舰店季度推广，10 月活动计划和完成数是多少？",
-        "createdAt": "07:01",
-        "dateGroupLabel": "2026-12-04"
+        "createdAt": "10:45",
+        "dateGroupLabel": "2026-12-06"
       },
       {
-        "id": "flagship-answer",
+        "id": "demo-answer-05-66debe50d3a0",
         "role": "assistant",
-        "content": "2024年10月月度硬性指标考核表（考核部门网站运营部，被考核人运营专员，考核状态进行中）记载活动运营两项：活动策划数量目标2个、当前完成1个、完成率50.0%，备注“双十一系列活动筹备中”；活动参与人数目标500人、当前完成380人、完成率76.0%，备注“后续活动优化参与流程”。",
-        "createdAt": "07:01",
-        "answerStatus": "answered",
+        "content": "2024年10月的月度硬性指标中，活动运营部分记录：活动策划数量目标为2个、当前完成1个，完成率50.0%，备注为“双十一系列活动筹备中”。\n\n同一考核表中，活动参与人数目标为500人、当前完成380人，完成率76.0%，备注为“后续活动优化参与流程”。",
+        "createdAt": "10:45",
         "citations": [
           {
-            "id": "flagship-source-1",
+            "id": "05-66debe50d3a0-ref-1",
             "targetId": "demo-source-23c8ece61fe8",
             "targetType": "document",
             "sourceTitle": "2024年10月月度硬性指标.md",
             "snippet": "| 14 | 活动运营 | 活动策划数量 | 2个 | 1个 | 50.0% | 双十一系列活动筹备中 |",
             "projectName": "旗舰店季度推广"
+          }
+        ],
+        "progress": [
+          {
+            "stage": "request_classification",
+            "status": "completed",
+            "request_type": "work"
           },
           {
-            "id": "flagship-source-2",
+            "stage": "authorization_scope",
+            "status": "completed",
+            "project_count": 21
+          },
+          {
+            "stage": "context_selection",
+            "status": "completed",
+            "project_count": 1
+          },
+          {
+            "stage": "intent_recognition",
+            "status": "completed"
+          },
+          {
+            "stage": "evidence_retrieval",
+            "status": "completed",
+            "evidence_count": 12
+          },
+          {
+            "stage": "reading_sources",
+            "status": "completed",
+            "source_names": [
+              "旗舰店季度推广 · 历史记录 2（033）.md",
+              "旗舰店季度推广 · 历史记录 10（041）.md",
+              "混源原文片段.txt",
+              "旗舰店季度推广 · 历史记录 13（044）.md"
+            ]
+          },
+          {
+            "stage": "answer_generation",
+            "status": "completed"
+          },
+          {
+            "stage": "citation_verification",
+            "status": "unavailable"
+          },
+          {
+            "stage": "summarizing",
+            "status": "completed"
+          }
+        ],
+        "workedDuration": "Worked for 51s",
+        "thoughtSummary": "已确认是工作问题\n确认权限 · 21 个项目范围\n定位项目 · 1 个项目范围\n理解问题\n检索资料 · 12 条证据\n读取 旗舰店季度推广 · 历史记录 2（033）.md、旗舰店季度推广 · 历史记录 10（041）.md、混源原文片段.txt、旗舰店季度推广 · 历史记录 13（044）.md\n整理回答\n提炼结论",
+        "answerParts": [
+          {
+            "text": "2024年10月的月度硬性指标中，活动运营部分记录：活动策划数量目标为2个、当前完成1个，完成率50.0%，备注为“双十一系列活动筹备中”。",
+            "citationIds": [
+              "05-66debe50d3a0-ref-1"
+            ],
+            "role": "point"
+          },
+          {
+            "text": "同一考核表中，活动参与人数目标为500人、当前完成380人，完成率76.0%，备注为“后续活动优化参与流程”。",
+            "citationIds": [
+              "05-66debe50d3a0-ref-1"
+            ],
+            "role": "point"
+          }
+        ],
+        "summary": "2024年10月的月度硬性指标中，活动运营部分记录：活动策划数量目标为2个、当前完成1个，完成率50.0%，备注为“双十一系列活动筹备中”。",
+        "answerStatus": "answered"
+      },
+      {
+        "id": "demo-answer-05-c3b204fcae5c-question",
+        "role": "user",
+        "content": "参与人数呢？还差多少达标？",
+        "createdAt": "10:43",
+        "dateGroupLabel": "2026-12-06"
+      },
+      {
+        "id": "demo-answer-05-c3b204fcae5c",
+        "role": "assistant",
+        "content": "2024年10月月度硬性指标表中，活动运营项的活动参与人数目标为 500 人，当前完成 380 人，完成率 76.0%，备注为后续活动优化参与流程。按此计算，还差 120 人达标。\n\n2026-06-02 聊天记录中，成员也同步了同样的口径：活动运营目标是 2 个、参与 500 人，现在 1 个、380 人，双十一系列还在筹备。",
+        "createdAt": "10:43",
+        "citations": [
+          {
+            "id": "05-c3b204fcae5c-ref-1",
             "targetId": "demo-source-23c8ece61fe8",
             "targetType": "document",
             "sourceTitle": "2024年10月月度硬性指标.md",
-            "snippet": "| 考核日期 | 2024-10-31 | 被考核人 | 运营专员 | 考核状态 | 进行中 |  |",
+            "snippet": "| 15 | 活动运营 | 活动参与人数 | 500人 | 380人 | 76.0% | 后续活动优化参与流程 |",
+            "projectName": "旗舰店季度推广"
+          },
+          {
+            "id": "05-c3b204fcae5c-ref-2",
+            "targetId": "demo-source-a21930b6d50f",
+            "targetType": "group_message",
+            "sourceTitle": "旗舰店季度推广 · 项目群.txt",
+            "snippet": "[2026-06-02T16:17:00+08:00] campaign-flagship-member：活动运营目标是2个、参与500人，现在1个、380人，双十一系列还在筹备。",
             "projectName": "旗舰店季度推广"
           }
         ],
+        "progress": [
+          {
+            "stage": "request_classification",
+            "status": "completed",
+            "request_type": "work"
+          },
+          {
+            "stage": "authorization_scope",
+            "status": "completed",
+            "project_count": 21
+          },
+          {
+            "stage": "query_contextualization",
+            "status": "completed"
+          },
+          {
+            "stage": "context_selection",
+            "status": "completed",
+            "project_count": 1
+          },
+          {
+            "stage": "intent_recognition",
+            "status": "completed"
+          },
+          {
+            "stage": "evidence_retrieval",
+            "status": "completed",
+            "evidence_count": 12
+          },
+          {
+            "stage": "reading_sources",
+            "status": "completed",
+            "source_names": [
+              "旗舰店季度推广 · 历史记录 2（033）.md",
+              "混源原文片段.txt",
+              "旗舰店季度推广 · 历史记录 10（041）.md",
+              "2024年10月月度硬性指标.md"
+            ]
+          },
+          {
+            "stage": "answer_generation",
+            "status": "completed"
+          },
+          {
+            "stage": "citation_verification",
+            "status": "completed"
+          },
+          {
+            "stage": "summarizing",
+            "status": "completed"
+          }
+        ],
+        "workedDuration": "Worked for 9s",
+        "thoughtSummary": "已确认是工作问题\n确认权限 · 21 个项目范围\n续接问题\n定位项目 · 1 个项目范围\n理解问题\n检索资料 · 12 条证据\n读取 旗舰店季度推广 · 历史记录 2（033）.md、混源原文片段.txt、旗舰店季度推广 · 历史记录 10（041）.md、2024年10月月度硬性指标.md\n整理回答\n核对引用\n提炼结论",
         "answerParts": [
           {
-            "text": "2024年10月月度硬性指标考核表（考核部门网站运营部，被考核人运营专员，考核状态进行中）记载活动运营两项：活动策划数量目标2个、当前完成1个、完成率50.0%，备注“双十一系列活动筹备中”；活动参与人数目标500人、当前完成380人、完成率76.0%，备注“后续活动优化参与流程”。",
+            "text": "2024年10月月度硬性指标表中，活动运营项的活动参与人数目标为 500 人，当前完成 380 人，完成率 76.0%，备注为后续活动优化参与流程。按此计算，还差 120 人达标。",
             "citationIds": [
-              "flagship-source-1",
-              "flagship-source-2"
-            ]
+              "05-c3b204fcae5c-ref-1"
+            ],
+            "role": "point"
+          },
+          {
+            "text": "2026-06-02 聊天记录中，成员也同步了同样的口径：活动运营目标是 2 个、参与 500 人，现在 1 个、380 人，双十一系列还在筹备。",
+            "citationIds": [
+              "05-c3b204fcae5c-ref-2"
+            ],
+            "role": "point"
           }
-        ]
+        ],
+        "summary": "活动参与人数当前380人，目标500人，还差120人达标。",
+        "answerStatus": "answered"
       }
     ]
   },
   {
-    "id": "demo-chat-api",
-    "title": "实体服务接口状态码",
+    "id": "demo-chat-06",
+    "title": "6-研发｜查接口状态码",
     "category": "general",
-    "projectLabel": "实体服务接口重构",
-    "updatedAt": "2026-12-04 07:01",
+    "updatedAt": "演示 06",
     "ownerUserId": "user-newhire",
     "messages": [
       {
-        "id": "api-question",
+        "id": "demo-answer-06-06-question",
         "role": "user",
         "content": "实体服务接口重构，新增和删除分别返回什么状态码？",
-        "createdAt": "07:01",
+        "createdAt": "19:07",
         "dateGroupLabel": "2026-12-04"
       },
       {
-        "id": "api-answer",
+        "id": "demo-answer-06-06",
         "role": "assistant",
-        "content": "新增实体：集成测试 testCreateEntity 验证 POST /api/v1/entities 期望返回 201 Created（status().isCreated()）。\n\n删除实体：集成测试 testDeleteEntity 验证 DELETE /api/v1/entities/1 期望返回 204 No Content（status().isNoContent()）。",
-        "createdAt": "07:01",
-        "answerStatus": "answered",
+        "content": "在「实体服务接口重构」项目的集成测试记录中，新增实体（POST /api/v1/entities）的请求预期返回 201 Created 状态码（isCreated()）。\n\n删除实体（DELETE /api/v1/entities/1）的请求预期返回 204 No Content 状态码（isNoContent()）。",
+        "createdAt": "19:07",
         "citations": [
           {
-            "id": "api-source-1",
+            "id": "06-06-ref-1",
             "targetId": "demo-source-39ccf543f436",
             "targetType": "document",
             "sourceTitle": "IntegrationTest_1.java.md",
@@ -3575,7 +3938,7 @@ export const DEMO_SESSIONS: AiSession[] = [
             "projectName": "实体服务接口重构"
           },
           {
-            "id": "api-source-2",
+            "id": "06-06-ref-2",
             "targetId": "demo-source-39ccf543f436",
             "targetType": "document",
             "sourceTitle": "IntegrationTest_1.java.md",
@@ -3583,20 +3946,995 @@ export const DEMO_SESSIONS: AiSession[] = [
             "projectName": "实体服务接口重构"
           }
         ],
-        "answerParts": [
+        "progress": [
           {
-            "text": "新增实体：集成测试 testCreateEntity 验证 POST /api/v1/entities 期望返回 201 Created（status().isCreated()）。",
-            "citationIds": [
-              "api-source-1"
+            "stage": "request_classification",
+            "status": "completed",
+            "request_type": "work"
+          },
+          {
+            "stage": "authorization_scope",
+            "status": "completed",
+            "project_count": 21
+          },
+          {
+            "stage": "context_selection",
+            "status": "completed",
+            "project_count": 1
+          },
+          {
+            "stage": "intent_recognition",
+            "status": "completed"
+          },
+          {
+            "stage": "evidence_retrieval",
+            "status": "completed",
+            "evidence_count": 7
+          },
+          {
+            "stage": "reading_sources",
+            "status": "completed",
+            "source_names": [
+              "IntegrationTest_1.java.md"
             ]
           },
           {
-            "text": "删除实体：集成测试 testDeleteEntity 验证 DELETE /api/v1/entities/1 期望返回 204 No Content（status().isNoContent()）。",
-            "citationIds": [
-              "api-source-2"
-            ]
+            "stage": "answer_generation",
+            "status": "completed"
+          },
+          {
+            "stage": "citation_verification",
+            "status": "completed"
+          },
+          {
+            "stage": "summarizing",
+            "status": "completed"
           }
-        ]
+        ],
+        "workedDuration": "Worked for 19s",
+        "thoughtSummary": "已确认是工作问题\n确认权限 · 21 个项目范围\n定位项目 · 1 个项目范围\n理解问题\n检索资料 · 7 条证据\n读取 IntegrationTest_1.java.md\n整理回答\n核对引用\n提炼结论",
+        "answerParts": [
+          {
+            "text": "在「实体服务接口重构」项目的集成测试记录中，新增实体（POST /api/v1/entities）的请求预期返回 201 Created 状态码（isCreated()）。",
+            "citationIds": [
+              "06-06-ref-1"
+            ],
+            "role": "point"
+          },
+          {
+            "text": "删除实体（DELETE /api/v1/entities/1）的请求预期返回 204 No Content 状态码（isNoContent()）。",
+            "citationIds": [
+              "06-06-ref-2"
+            ],
+            "role": "point"
+          }
+        ],
+        "summary": "集成测试预期：新增实体POST返回201，删除实体DELETE返回204。",
+        "answerStatus": "answered"
+      }
+    ]
+  },
+  {
+    "id": "demo-chat-07",
+    "title": "7-项目不明确｜澄清后继续",
+    "category": "general",
+    "updatedAt": "演示 07",
+    "ownerUserId": "user-newhire",
+    "messages": [
+      {
+        "id": "demo-answer-07-07a-question",
+        "role": "user",
+        "content": "这个项目的预算是多少？",
+        "createdAt": "10:24",
+        "dateGroupLabel": "2026-12-06"
+      },
+      {
+        "id": "demo-answer-07-07a",
+        "role": "assistant",
+        "content": "目前还没有确定您要查询的是哪个项目，因此无法给出预算。请确认您想查询的项目名称。",
+        "createdAt": "10:24",
+        "citations": [],
+        "progress": [
+          {
+            "stage": "request_classification",
+            "status": "completed",
+            "request_type": "work"
+          },
+          {
+            "stage": "authorization_scope",
+            "status": "completed",
+            "project_count": 21
+          },
+          {
+            "stage": "context_selection",
+            "status": "completed",
+            "project_count": 0,
+            "needs_clarification": true
+          },
+          {
+            "stage": "answer_generation",
+            "status": "completed"
+          },
+          {
+            "stage": "citation_verification",
+            "status": "skipped"
+          }
+        ],
+        "workedDuration": "Worked for 8s",
+        "thoughtSummary": "已确认是工作问题\n确认权限 · 21 个项目范围\n定位项目 · 0 个项目范围\n整理回答",
+        "answerStatus": "needs_clarification"
+      },
+      {
+        "id": "demo-answer-07-07b-question",
+        "role": "user",
+        "content": "618 大促上线",
+        "createdAt": "10:24",
+        "dateGroupLabel": "2026-12-06"
+      },
+      {
+        "id": "demo-answer-07-07b",
+        "role": "assistant",
+        "content": "《2025年618活动方案》为“618用户回馈活动策划案（简版）”列出的预算总额为10,000元，其中奖品成本5,000元、广告投放3,000元、设计制作1,000元、应急备用1,000元。另一份历史记录提到618产品发布策划的资源已明确（设计、文案、技术直播），但档案中未提及预算金额、审批流程或费用分摊。此外，变更前会议记录显示市场部提议为618专项增加预算投放，但具体预算金额和分配方案尚未确认。",
+        "createdAt": "10:24",
+        "citations": [
+          {
+            "id": "07-07b-ref-1",
+            "targetId": "demo-source-aaef7f8ca90e",
+            "targetType": "document",
+            "sourceTitle": "2025年618活动方案.md",
+            "snippet": "| 设计制作     | 1000   | 海报、H5页面设计             |",
+            "projectName": "618大促上线"
+          },
+          {
+            "id": "07-07b-ref-2",
+            "targetId": "demo-source-73bffc6b5591",
+            "targetType": "document",
+            "sourceTitle": "618大促上线 · 历史记录 2（011）.md",
+            "snippet": "618产品发布策划_v1.0所需资源已明确：设计3张主视觉海报、文案5篇公众号推文、技术发布会直播支持，档案中未提及预算金额、审批流程或费用分摊。",
+            "projectName": "618大促上线"
+          },
+          {
+            "id": "07-07b-ref-3",
+            "targetId": "demo-source-6cf22d3f5098",
+            "targetType": "document",
+            "sourceTitle": "618大促上线 · 变更前会议记录（025）.md",
+            "snippet": "基于上述基线，市场部提议在618专项中增加预算投放以提升市场份额，具体预算金额和分配方案尚未确认，后续将结合KPI考核口径一并讨论。",
+            "projectName": "618大促上线"
+          }
+        ],
+        "progress": [
+          {
+            "stage": "request_classification",
+            "status": "completed",
+            "request_type": "work"
+          },
+          {
+            "stage": "authorization_scope",
+            "status": "completed",
+            "project_count": 21
+          },
+          {
+            "stage": "query_contextualization",
+            "status": "completed"
+          },
+          {
+            "stage": "context_selection",
+            "status": "completed",
+            "project_count": 1
+          },
+          {
+            "stage": "intent_recognition",
+            "status": "completed"
+          },
+          {
+            "stage": "evidence_retrieval",
+            "status": "completed",
+            "evidence_count": 12
+          },
+          {
+            "stage": "reading_sources",
+            "status": "completed",
+            "source_names": [
+              "618大促上线 · 历史记录 10（019）.md",
+              "618大促上线 · 变更前会议记录（025）.md",
+              "2025年618活动方案.md",
+              "618大促上线 · 历史记录 2（011）.md"
+            ]
+          },
+          {
+            "stage": "answer_generation",
+            "status": "completed"
+          },
+          {
+            "stage": "citation_verification",
+            "status": "completed"
+          },
+          {
+            "stage": "summarizing",
+            "status": "completed"
+          }
+        ],
+        "workedDuration": "Worked for 7s",
+        "thoughtSummary": "已确认是工作问题\n确认权限 · 21 个项目范围\n续接问题\n定位项目 · 1 个项目范围\n理解问题\n检索资料 · 12 条证据\n读取 618大促上线 · 历史记录 10（019）.md、618大促上线 · 变更前会议记录（025）.md、2025年618活动方案.md、618大促上线 · 历史记录 2（011）.md\n整理回答\n核对引用\n提炼结论",
+        "answerParts": [
+          {
+            "text": "《2025年618活动方案》为“618用户回馈活动策划案（简版）”列出的预算总额为10,000元，其中奖品成本5,000元、广告投放3,000元、设计制作1,000元、应急备用1,000元。另一份历史记录提到618产品发布策划的资源已明确（设计、文案、技术直播），但档案中未提及预算金额、审批流程或费用分摊。此外，变更前会议记录显示市场部提议为618专项增加预算投放，但具体预算金额和分配方案尚未确认。",
+            "citationIds": [
+              "07-07b-ref-1",
+              "07-07b-ref-2",
+              "07-07b-ref-3"
+            ],
+            "role": "point"
+          }
+        ],
+        "summary": "档案列出618策划案预算共1万元，另一记录预算及会议所提增额均未确认。",
+        "answerStatus": "answered"
+      }
+    ]
+  },
+  {
+    "id": "demo-chat-08",
+    "title": "8-资料不足｜查实际 ROI",
+    "category": "general",
+    "updatedAt": "演示 08",
+    "ownerUserId": "user-newhire",
+    "messages": [
+      {
+        "id": "demo-answer-08-07a-question",
+        "role": "user",
+        "content": "这个项目的预算是多少？",
+        "createdAt": "10:24",
+        "dateGroupLabel": "2026-12-06"
+      },
+      {
+        "id": "demo-answer-08-07a",
+        "role": "assistant",
+        "content": "目前还没有确定您要查询的是哪个项目，因此无法给出预算。请确认您想查询的项目名称。",
+        "createdAt": "10:24",
+        "citations": [],
+        "progress": [
+          {
+            "stage": "request_classification",
+            "status": "completed",
+            "request_type": "work"
+          },
+          {
+            "stage": "authorization_scope",
+            "status": "completed",
+            "project_count": 21
+          },
+          {
+            "stage": "context_selection",
+            "status": "completed",
+            "project_count": 0,
+            "needs_clarification": true
+          },
+          {
+            "stage": "answer_generation",
+            "status": "completed"
+          },
+          {
+            "stage": "citation_verification",
+            "status": "skipped"
+          }
+        ],
+        "workedDuration": "Worked for 8s",
+        "thoughtSummary": "已确认是工作问题\n确认权限 · 21 个项目范围\n定位项目 · 0 个项目范围\n整理回答",
+        "answerStatus": "needs_clarification"
+      },
+      {
+        "id": "demo-answer-08-07b-question",
+        "role": "user",
+        "content": "618 大促上线",
+        "createdAt": "10:24",
+        "dateGroupLabel": "2026-12-06"
+      },
+      {
+        "id": "demo-answer-08-07b",
+        "role": "assistant",
+        "content": "《2025年618活动方案》为“618用户回馈活动策划案（简版）”列出的预算总额为10,000元，其中奖品成本5,000元、广告投放3,000元、设计制作1,000元、应急备用1,000元。另一份历史记录提到618产品发布策划的资源已明确（设计、文案、技术直播），但档案中未提及预算金额、审批流程或费用分摊。此外，变更前会议记录显示市场部提议为618专项增加预算投放，但具体预算金额和分配方案尚未确认。",
+        "createdAt": "10:24",
+        "citations": [
+          {
+            "id": "08-07b-ref-1",
+            "targetId": "demo-source-aaef7f8ca90e",
+            "targetType": "document",
+            "sourceTitle": "2025年618活动方案.md",
+            "snippet": "| 设计制作     | 1000   | 海报、H5页面设计             |",
+            "projectName": "618大促上线"
+          },
+          {
+            "id": "08-07b-ref-2",
+            "targetId": "demo-source-73bffc6b5591",
+            "targetType": "document",
+            "sourceTitle": "618大促上线 · 历史记录 2（011）.md",
+            "snippet": "618产品发布策划_v1.0所需资源已明确：设计3张主视觉海报、文案5篇公众号推文、技术发布会直播支持，档案中未提及预算金额、审批流程或费用分摊。",
+            "projectName": "618大促上线"
+          },
+          {
+            "id": "08-07b-ref-3",
+            "targetId": "demo-source-6cf22d3f5098",
+            "targetType": "document",
+            "sourceTitle": "618大促上线 · 变更前会议记录（025）.md",
+            "snippet": "基于上述基线，市场部提议在618专项中增加预算投放以提升市场份额，具体预算金额和分配方案尚未确认，后续将结合KPI考核口径一并讨论。",
+            "projectName": "618大促上线"
+          }
+        ],
+        "progress": [
+          {
+            "stage": "request_classification",
+            "status": "completed",
+            "request_type": "work"
+          },
+          {
+            "stage": "authorization_scope",
+            "status": "completed",
+            "project_count": 21
+          },
+          {
+            "stage": "query_contextualization",
+            "status": "completed"
+          },
+          {
+            "stage": "context_selection",
+            "status": "completed",
+            "project_count": 1
+          },
+          {
+            "stage": "intent_recognition",
+            "status": "completed"
+          },
+          {
+            "stage": "evidence_retrieval",
+            "status": "completed",
+            "evidence_count": 12
+          },
+          {
+            "stage": "reading_sources",
+            "status": "completed",
+            "source_names": [
+              "618大促上线 · 历史记录 10（019）.md",
+              "618大促上线 · 变更前会议记录（025）.md",
+              "2025年618活动方案.md",
+              "618大促上线 · 历史记录 2（011）.md"
+            ]
+          },
+          {
+            "stage": "answer_generation",
+            "status": "completed"
+          },
+          {
+            "stage": "citation_verification",
+            "status": "completed"
+          },
+          {
+            "stage": "summarizing",
+            "status": "completed"
+          }
+        ],
+        "workedDuration": "Worked for 7s",
+        "thoughtSummary": "已确认是工作问题\n确认权限 · 21 个项目范围\n续接问题\n定位项目 · 1 个项目范围\n理解问题\n检索资料 · 12 条证据\n读取 618大促上线 · 历史记录 10（019）.md、618大促上线 · 变更前会议记录（025）.md、2025年618活动方案.md、618大促上线 · 历史记录 2（011）.md\n整理回答\n核对引用\n提炼结论",
+        "answerParts": [
+          {
+            "text": "《2025年618活动方案》为“618用户回馈活动策划案（简版）”列出的预算总额为10,000元，其中奖品成本5,000元、广告投放3,000元、设计制作1,000元、应急备用1,000元。另一份历史记录提到618产品发布策划的资源已明确（设计、文案、技术直播），但档案中未提及预算金额、审批流程或费用分摊。此外，变更前会议记录显示市场部提议为618专项增加预算投放，但具体预算金额和分配方案尚未确认。",
+            "citationIds": [
+              "08-07b-ref-1",
+              "08-07b-ref-2",
+              "08-07b-ref-3"
+            ],
+            "role": "point"
+          }
+        ],
+        "summary": "档案列出618策划案预算共1万元，另一记录预算及会议所提增额均未确认。",
+        "answerStatus": "answered"
+      },
+      {
+        "id": "demo-answer-08-08c-question",
+        "role": "user",
+        "content": "这些是计划预算。记录里有各渠道实际花了多少钱、实际 ROI 是多少吗？",
+        "createdAt": "10:26",
+        "dateGroupLabel": "2026-12-06"
+      },
+      {
+        "id": "demo-answer-08-08c",
+        "role": "assistant",
+        "content": "记录中没有各渠道的实际花费金额和实际ROI数据。《2025年618活动方案》只列出了预算分配（奖品成本5000元、广告投放3000元、设计制作1000元、应急备用1000元，总计10000元），这属于计划预算，不是实际支出。\n\n记录中也没有按渠道拆分实际费用的信息。方案只列出了推广渠道（站内、站外、社群）以及活动目标（DAU增长20%、新增付费用户100人、参与率30%），但没有对应的实际花费或ROI数据。\n\n变更前会议记录里，市场部提议为618专项增加预算投放，但具体预算金额和分配方案尚未确认，也没有任何实际执行数据。",
+        "createdAt": "10:26",
+        "citations": [
+          {
+            "id": "08-08c-ref-1",
+            "targetId": "demo-source-aaef7f8ca90e",
+            "targetType": "document",
+            "sourceTitle": "2025年618活动方案.md",
+            "snippet": "| 应急备用     | 1000   | 不可预见费用                 |",
+            "projectName": "618大促上线"
+          },
+          {
+            "id": "08-08c-ref-2",
+            "targetId": "demo-source-aaef7f8ca90e",
+            "targetType": "document",
+            "sourceTitle": "2025年618活动方案.md",
+            "snippet": "- 站内：首页弹窗、消息中心推送、个人中心banner",
+            "projectName": "618大促上线"
+          },
+          {
+            "id": "08-08c-ref-3",
+            "targetId": "demo-source-aaef7f8ca90e",
+            "targetType": "document",
+            "sourceTitle": "2025年618活动方案.md",
+            "snippet": "- 促进付费转化：新增付费用户100人",
+            "projectName": "618大促上线"
+          },
+          {
+            "id": "08-08c-ref-4",
+            "targetId": "demo-source-6cf22d3f5098",
+            "targetType": "document",
+            "sourceTitle": "618大促上线 · 变更前会议记录（025）.md",
+            "snippet": "基于上述基线，市场部提议在618专项中增加预算投放以提升市场份额，具体预算金额和分配方案尚未确认，后续将结合KPI考核口径一并讨论。",
+            "projectName": "618大促上线"
+          }
+        ],
+        "progress": [
+          {
+            "stage": "request_classification",
+            "status": "completed",
+            "request_type": "work"
+          },
+          {
+            "stage": "authorization_scope",
+            "status": "completed",
+            "project_count": 21
+          },
+          {
+            "stage": "query_contextualization",
+            "status": "completed"
+          },
+          {
+            "stage": "context_selection",
+            "status": "completed",
+            "project_count": 1
+          },
+          {
+            "stage": "intent_recognition",
+            "status": "completed"
+          },
+          {
+            "stage": "evidence_retrieval",
+            "status": "completed",
+            "evidence_count": 12
+          },
+          {
+            "stage": "reading_sources",
+            "status": "completed",
+            "source_names": [
+              "618大促上线 · 历史记录 10（019）.md",
+              "618大促上线 · 历史记录 7（016）.md",
+              "618大促上线 · 历史记录 2（011）.md",
+              "2025年618活动方案.md"
+            ]
+          },
+          {
+            "stage": "answer_generation",
+            "status": "completed"
+          },
+          {
+            "stage": "supplemental_retrieval",
+            "status": "completed",
+            "evidence_count": 15
+          },
+          {
+            "stage": "reading_sources",
+            "status": "completed",
+            "source_names": [
+              "618大促上线 · 历史记录 10（019）.md",
+              "618大促上线 · 历史记录 7（016）.md",
+              "618大促上线 · 历史记录 2（011）.md",
+              "2025年618活动方案.md"
+            ]
+          },
+          {
+            "stage": "answer_generation",
+            "status": "completed"
+          },
+          {
+            "stage": "citation_verification",
+            "status": "completed"
+          },
+          {
+            "stage": "summarizing",
+            "status": "completed"
+          }
+        ],
+        "workedDuration": "Worked for 22s",
+        "thoughtSummary": "已确认是工作问题\n确认权限 · 21 个项目范围\n续接问题\n定位项目 · 1 个项目范围\n理解问题\n检索资料 · 12 条证据\n读取 618大促上线 · 历史记录 10（019）.md、618大促上线 · 历史记录 7（016）.md、618大促上线 · 历史记录 2（011）.md、2025年618活动方案.md\n整理回答\n补充检索 · 15 条证据\n读取 618大促上线 · 历史记录 10（019）.md、618大促上线 · 历史记录 7（016）.md、618大促上线 · 历史记录 2（011）.md、2025年618活动方案.md\n整理回答\n核对引用\n提炼结论",
+        "answerParts": [
+          {
+            "text": "记录中没有各渠道的实际花费金额和实际ROI数据。《2025年618活动方案》只列出了预算分配（奖品成本5000元、广告投放3000元、设计制作1000元、应急备用1000元，总计10000元），这属于计划预算，不是实际支出。",
+            "citationIds": [
+              "08-08c-ref-1"
+            ],
+            "role": "point"
+          },
+          {
+            "text": "记录中也没有按渠道拆分实际费用的信息。方案只列出了推广渠道（站内、站外、社群）以及活动目标（DAU增长20%、新增付费用户100人、参与率30%），但没有对应的实际花费或ROI数据。",
+            "citationIds": [
+              "08-08c-ref-2",
+              "08-08c-ref-3"
+            ],
+            "role": "point"
+          },
+          {
+            "text": "变更前会议记录里，市场部提议为618专项增加预算投放，但具体预算金额和分配方案尚未确认，也没有任何实际执行数据。",
+            "citationIds": [
+              "08-08c-ref-4"
+            ],
+            "role": "point"
+          }
+        ],
+        "answerStatus": "insufficient_evidence",
+        "summary": "记录中没有各渠道实际花费和实际ROI，只有计划预算，实际数据缺失。"
+      }
+    ]
+  },
+  {
+    "id": "demo-chat-09",
+    "title": "9-飞书会后｜上线演练排期",
+    "category": "general",
+    "updatedAt": "演示 09",
+    "ownerUserId": "user-newhire",
+    "messages": [
+      {
+        "id": "demo-answer-09-09b-question",
+        "role": "user",
+        "content": "618 大促上线的会后记录转述演练改到几点？本次会议有没有重新拍板？",
+        "createdAt": "10:25",
+        "dateGroupLabel": "2026-12-06"
+      },
+      {
+        "id": "demo-answer-09-09b",
+        "role": "assistant",
+        "content": "可见记录中，林思涵在“那场测试周会”上确认：618上线演练改到周四下午3点。这是记录中转述的会议确认，并非本次会议自身的内容。\n\n本次会议是否重新拍板，现有记录没有支持。会议纪要类记录（变更前会议记录025）讨论的是市场部增预算提议和KPI权重从10%提高到20%的建议，明确“目前只是建议，还没有定论，需要等Owner审核”，与演练时间无关；因此可查到的记录只能证明“那场测试周会”确认了周四下午3点，不能证明本次会议重新拍板。",
+        "createdAt": "10:25",
+        "citations": [
+          {
+            "id": "09-09b-ref-1",
+            "targetId": "demo-source-b108c35c8bae",
+            "targetType": "meeting",
+            "sourceTitle": "618 项目周会（测试）",
+            "snippet": "林思涵：那场测试周会确认，618上线演练改到周四下午3点。",
+            "projectName": "618大促上线"
+          },
+          {
+            "id": "09-09b-ref-2",
+            "targetId": "demo-source-6cf22d3f5098",
+            "targetType": "document",
+            "sourceTitle": "618大促上线 · 变更前会议记录（025）.md",
+            "snippet": "运营部提出，618专项KPI考核中预算执行率指标的权重是否从10%提高到20%，目前只是建议，还没有定论，需要等Owner审核后再算正式口径。",
+            "projectName": "618大促上线"
+          }
+        ],
+        "progress": [
+          {
+            "stage": "request_classification",
+            "status": "completed",
+            "request_type": "work"
+          },
+          {
+            "stage": "authorization_scope",
+            "status": "completed",
+            "project_count": 21
+          },
+          {
+            "stage": "context_selection",
+            "status": "completed",
+            "project_count": 1
+          },
+          {
+            "stage": "intent_recognition",
+            "status": "completed"
+          },
+          {
+            "stage": "evidence_retrieval",
+            "status": "completed",
+            "evidence_count": 12
+          },
+          {
+            "stage": "reading_sources",
+            "status": "completed",
+            "source_names": [
+              "混源原文片段.txt",
+              "618大促上线 · 变更前会议记录（025）.md",
+              "618大促上线 · 历史记录 7（016）.md"
+            ]
+          },
+          {
+            "stage": "answer_generation",
+            "status": "completed"
+          },
+          {
+            "stage": "supplemental_retrieval",
+            "status": "completed",
+            "evidence_count": 14
+          },
+          {
+            "stage": "reading_sources",
+            "status": "completed",
+            "source_names": [
+              "混源原文片段.txt",
+              "618大促上线 · 变更前会议记录（025）.md",
+              "618大促上线 · 历史记录 7（016）.md"
+            ]
+          },
+          {
+            "stage": "answer_generation",
+            "status": "completed"
+          },
+          {
+            "stage": "citation_verification",
+            "status": "completed"
+          },
+          {
+            "stage": "summarizing",
+            "status": "completed"
+          }
+        ],
+        "workedDuration": "Worked for 34s",
+        "thoughtSummary": "已确认是工作问题\n确认权限 · 21 个项目范围\n定位项目 · 1 个项目范围\n理解问题\n检索资料 · 12 条证据\n读取 混源原文片段.txt、618大促上线 · 变更前会议记录（025）.md、618大促上线 · 历史记录 7（016）.md\n整理回答\n补充检索 · 14 条证据\n读取 混源原文片段.txt、618大促上线 · 变更前会议记录（025）.md、618大促上线 · 历史记录 7（016）.md\n整理回答\n核对引用\n提炼结论",
+        "answerParts": [
+          {
+            "text": "可见记录中，林思涵在“那场测试周会”上确认：618上线演练改到周四下午3点。这是记录中转述的会议确认，并非本次会议自身的内容。",
+            "citationIds": [
+              "09-09b-ref-1"
+            ],
+            "role": "point"
+          },
+          {
+            "text": "本次会议是否重新拍板，现有记录没有支持。会议纪要类记录（变更前会议记录025）讨论的是市场部增预算提议和KPI权重从10%提高到20%的建议，明确“目前只是建议，还没有定论，需要等Owner审核”，与演练时间无关；因此可查到的记录只能证明“那场测试周会”确认了周四下午3点，不能证明本次会议重新拍板。",
+            "citationIds": [
+              "09-09b-ref-2",
+              "09-09b-ref-1"
+            ],
+            "role": "point"
+          }
+        ],
+        "summary": "618上线演练改到周四下午3点，但记录未证明本次会议重新拍板。",
+        "answerStatus": "answered"
+      }
+    ]
+  },
+  {
+    "id": "demo-chat-10",
+    "title": "发布前｜618 KPI",
+    "category": "general",
+    "updatedAt": "演示 10",
+    "ownerUserId": "user-newhire",
+    "messages": [
+      {
+        "id": "demo-answer-10-10-question",
+        "role": "user",
+        "content": "618 大促上线的 KPI 定了吗？",
+        "createdAt": "10:24",
+        "dateGroupLabel": "2026-12-06"
+      },
+      {
+        "id": "demo-answer-10-10",
+        "role": "assistant",
+        "content": "变更前会议记录显示，618 专项的 KPI 考核口径尚未定下来：运营部提出的把“预算执行率”指标权重从 10% 提高到 20% 目前只是建议，还需要等 Owner 审核后才算正式口径。同一次会议还提到，市场部增加的预算投放，其具体预算金额和分配方案尚未确认，后续将结合 KPI 考核口径一并讨论。因此，KPI 目前没有最终确定。",
+        "createdAt": "10:24",
+        "citations": [
+          {
+            "id": "10-10-ref-1",
+            "targetId": "demo-source-6cf22d3f5098",
+            "targetType": "document",
+            "sourceTitle": "618大促上线 · 变更前会议记录（025）.md",
+            "snippet": "基于上述基线，市场部提议在618专项中增加预算投放以提升市场份额，具体预算金额和分配方案尚未确认，后续将结合KPI考核口径一并讨论。",
+            "projectName": "618大促上线"
+          }
+        ],
+        "progress": [
+          {
+            "stage": "request_classification",
+            "status": "completed",
+            "request_type": "work"
+          },
+          {
+            "stage": "authorization_scope",
+            "status": "completed",
+            "project_count": 21
+          },
+          {
+            "stage": "context_selection",
+            "status": "completed",
+            "project_count": 1
+          },
+          {
+            "stage": "intent_recognition",
+            "status": "completed"
+          },
+          {
+            "stage": "evidence_retrieval",
+            "status": "completed",
+            "evidence_count": 12
+          },
+          {
+            "stage": "reading_sources",
+            "status": "completed",
+            "source_names": [
+              "618大促上线 · 变更前会议记录（025）.md",
+              "618大促上线 · 历史记录 10（019）.md",
+              "618大促上线 · 历史参考 1（004）.md",
+              "618大促上线 · 历史记录 7（016）.md"
+            ]
+          },
+          {
+            "stage": "answer_generation",
+            "status": "completed"
+          },
+          {
+            "stage": "citation_verification",
+            "status": "completed"
+          },
+          {
+            "stage": "summarizing",
+            "status": "completed"
+          }
+        ],
+        "workedDuration": "Worked for 11s",
+        "thoughtSummary": "已确认是工作问题\n确认权限 · 21 个项目范围\n定位项目 · 1 个项目范围\n理解问题\n检索资料 · 12 条证据\n读取 618大促上线 · 变更前会议记录（025）.md、618大促上线 · 历史记录 10（019）.md、618大促上线 · 历史参考 1（004）.md、618大促上线 · 历史记录 7（016）.md\n整理回答\n核对引用\n提炼结论",
+        "answerParts": [
+          {
+            "text": "变更前会议记录显示，618 专项的 KPI 考核口径尚未定下来：运营部提出的把“预算执行率”指标权重从 10% 提高到 20% 目前只是建议，还需要等 Owner 审核后才算正式口径。同一次会议还提到，市场部增加的预算投放，其具体预算金额和分配方案尚未确认，后续将结合 KPI 考核口径一并讨论。因此，KPI 目前没有最终确定。",
+            "citationIds": [
+              "10-10-ref-1"
+            ],
+            "role": "point"
+          }
+        ],
+        "summary": "618专项KPI考核口径尚未确定，权重调整仅是建议，需Owner审核后才正式。",
+        "answerStatus": "answered"
+      }
+    ]
+  },
+  {
+    "id": "demo-chat-11",
+    "title": "发布后｜618 KPI（彩排）",
+    "category": "general",
+    "updatedAt": "演示 11",
+    "ownerUserId": "user-newhire",
+    "messages": [
+      {
+        "id": "demo-answer-11-11-question",
+        "role": "user",
+        "content": "618 大促上线的 KPI 定了吗？",
+        "createdAt": "10:26",
+        "dateGroupLabel": "2026-12-06"
+      },
+      {
+        "id": "demo-answer-11-11",
+        "role": "assistant",
+        "content": "会议记录中，运营部提出是否将 618 专项 KPI 考核中预算执行率指标权重从 10% 提高到 20%，但明确表示“目前只是建议，还没有定论，需要等Owner审核后再算正式口径”。\n\n另有运营负责人已确认 618 的 KPI 从 10% 调整为 20% 的记录，该记录为经核实的 Owner 决定（2026-12-06）。",
+        "createdAt": "10:26",
+        "citations": [
+          {
+            "id": "11-11-ref-1",
+            "targetId": "demo-source-6cf22d3f5098",
+            "targetType": "document",
+            "sourceTitle": "618大促上线 · 变更前会议记录（025）.md",
+            "snippet": "运营部提出，618专项KPI考核中预算执行率指标的权重是否从10%提高到20%，目前只是建议，还没有定论，需要等Owner审核后再算正式口径。",
+            "projectName": "618大促上线"
+          },
+          {
+            "id": "11-11-ref-2",
+            "targetId": "demo-source-5e42e6a287a6",
+            "targetType": "group_message",
+            "sourceTitle": "618大促上线 · KPI 确认群消息",
+            "snippet": "运营负责人已确认，618 的 KPI 从 10% 调整为 20%。",
+            "projectName": "618大促上线"
+          }
+        ],
+        "progress": [
+          {
+            "stage": "request_classification",
+            "status": "completed",
+            "request_type": "work"
+          },
+          {
+            "stage": "authorization_scope",
+            "status": "completed",
+            "project_count": 21
+          },
+          {
+            "stage": "context_selection",
+            "status": "completed",
+            "project_count": 1
+          },
+          {
+            "stage": "intent_recognition",
+            "status": "completed"
+          },
+          {
+            "stage": "evidence_retrieval",
+            "status": "completed",
+            "evidence_count": 12
+          },
+          {
+            "stage": "reading_sources",
+            "status": "completed",
+            "source_names": [
+              "618大促上线 · 变更前会议记录（025）.md",
+              "618大促上线 · 历史记录 10（019）.md",
+              "混源原文片段.txt",
+              "618大促上线 · 历史参考 1（004）.md"
+            ]
+          },
+          {
+            "stage": "answer_generation",
+            "status": "completed"
+          },
+          {
+            "stage": "citation_verification",
+            "status": "completed"
+          },
+          {
+            "stage": "summarizing",
+            "status": "unavailable"
+          },
+          {
+            "stage": "summarizing",
+            "status": "completed"
+          }
+        ],
+        "workedDuration": "Worked for 19s",
+        "thoughtSummary": "已确认是工作问题\n确认权限 · 21 个项目范围\n定位项目 · 1 个项目范围\n理解问题\n检索资料 · 12 条证据\n读取 618大促上线 · 变更前会议记录（025）.md、618大促上线 · 历史记录 10（019）.md、混源原文片段.txt、618大促上线 · 历史参考 1（004）.md\n整理回答\n核对引用\n提炼结论",
+        "answerParts": [
+          {
+            "text": "会议记录中，运营部提出是否将 618 专项 KPI 考核中预算执行率指标权重从 10% 提高到 20%，但明确表示“目前只是建议，还没有定论，需要等Owner审核后再算正式口径”。",
+            "citationIds": [
+              "11-11-ref-1"
+            ],
+            "role": "point"
+          },
+          {
+            "text": "另有运营负责人已确认 618 的 KPI 从 10% 调整为 20% 的记录，该记录为经核实的 Owner 决定（2026-12-06）。",
+            "citationIds": [
+              "11-11-ref-2"
+            ],
+            "role": "point"
+          }
+        ],
+        "answerStatus": "answered",
+        "summary": "运营部建议将618 KPI 预算执行率权重从10%提至20%，尚未定论；另有记录称Owner已确认调整。"
+      }
+    ]
+  },
+  {
+    "id": "demo-chat-12",
+    "title": "飞书群内｜再问 618 KPI（彩排）",
+    "category": "general",
+    "updatedAt": "演示 12",
+    "ownerUserId": "user-newhire",
+    "messages": [
+      {
+        "id": "demo-answer-12-12-question",
+        "role": "user",
+        "content": "618 大促上线的 KPI 定了吗？",
+        "createdAt": "10:26",
+        "dateGroupLabel": "2026-12-06"
+      },
+      {
+        "id": "demo-answer-12-12",
+        "role": "assistant",
+        "content": "会议记录显示，运营部提出将618专项KPI中预算执行率指标权重从10%提高到20%，但该提议尚未定论，需等Owner审核后才算正式口径；市场部的预算投放金额与分配也尚未确认。\n\n另有聊天记录称“运营负责人已确认，618 的KPI从10%调整为20%”，该记录被标记为Owner已核验的决策，但未说明生效日期或发布状态。\n\n两份记录存在差异：会议记录称该权重调整仅是建议、尚无定论，聊天记录则称已确认调整；可见记录中未见正式发布的考核口径或生效日期。\n\n方案中列出的活动目标为DAU增长20%、新增付费用户100人、活动参与率达到30%，属于活动目标，并非上述预算执行率KPI权重。",
+        "createdAt": "10:26",
+        "citations": [
+          {
+            "id": "12-12-ref-1",
+            "targetId": "demo-source-6cf22d3f5098",
+            "targetType": "document",
+            "sourceTitle": "618大促上线 · 变更前会议记录（025）.md",
+            "snippet": "运营部提出，618专项KPI考核中预算执行率指标的权重是否从10%提高到20%，目前只是建议，还没有定论，需要等Owner审核后再算正式口径。",
+            "projectName": "618大促上线"
+          },
+          {
+            "id": "12-12-ref-2",
+            "targetId": "demo-source-5e42e6a287a6",
+            "targetType": "group_message",
+            "sourceTitle": "618大促上线 · KPI 确认群消息",
+            "snippet": "运营负责人已确认，618 的 KPI 从 10% 调整为 20%。",
+            "projectName": "618大促上线"
+          },
+          {
+            "id": "12-12-ref-3",
+            "targetId": "demo-source-aaef7f8ca90e",
+            "targetType": "document",
+            "sourceTitle": "2025年618活动方案.md",
+            "snippet": "- 增强用户粘性：活动参与率（点击活动页面的用户占比）达到30%",
+            "projectName": "618大促上线"
+          }
+        ],
+        "progress": [
+          {
+            "stage": "request_classification",
+            "status": "completed",
+            "request_type": "work"
+          },
+          {
+            "stage": "authorization_scope",
+            "status": "completed",
+            "project_count": 1
+          },
+          {
+            "stage": "context_selection",
+            "status": "completed",
+            "project_count": 1
+          },
+          {
+            "stage": "intent_recognition",
+            "status": "completed"
+          },
+          {
+            "stage": "evidence_retrieval",
+            "status": "completed",
+            "evidence_count": 12
+          },
+          {
+            "stage": "reading_sources",
+            "status": "completed",
+            "source_names": [
+              "618大促上线 · 变更前会议记录（025）.md",
+              "618大促上线 · 历史记录 10（019）.md",
+              "混源原文片段.txt",
+              "618大促上线 · 历史参考 1（004）.md"
+            ]
+          },
+          {
+            "stage": "answer_generation",
+            "status": "completed"
+          },
+          {
+            "stage": "citation_verification",
+            "status": "completed"
+          },
+          {
+            "stage": "summarizing",
+            "status": "completed"
+          }
+        ],
+        "workedDuration": "Worked for 8s",
+        "thoughtSummary": "已确认是工作问题\n确认权限 · 1 个项目范围\n定位项目 · 1 个项目范围\n理解问题\n检索资料 · 12 条证据\n读取 618大促上线 · 变更前会议记录（025）.md、618大促上线 · 历史记录 10（019）.md、混源原文片段.txt、618大促上线 · 历史参考 1（004）.md\n整理回答\n核对引用\n提炼结论",
+        "answerParts": [
+          {
+            "text": "会议记录显示，运营部提出将618专项KPI中预算执行率指标权重从10%提高到20%，但该提议尚未定论，需等Owner审核后才算正式口径；市场部的预算投放金额与分配也尚未确认。",
+            "citationIds": [
+              "12-12-ref-1"
+            ],
+            "role": "point"
+          },
+          {
+            "text": "另有聊天记录称“运营负责人已确认，618 的KPI从10%调整为20%”，该记录被标记为Owner已核验的决策，但未说明生效日期或发布状态。",
+            "citationIds": [
+              "12-12-ref-2"
+            ],
+            "role": "point"
+          },
+          {
+            "text": "两份记录存在差异：会议记录称该权重调整仅是建议、尚无定论，聊天记录则称已确认调整；可见记录中未见正式发布的考核口径或生效日期。",
+            "citationIds": [
+              "12-12-ref-1",
+              "12-12-ref-2"
+            ],
+            "role": "point"
+          },
+          {
+            "text": "方案中列出的活动目标为DAU增长20%、新增付费用户100人、活动参与率达到30%，属于活动目标，并非上述预算执行率KPI权重。",
+            "citationIds": [
+              "12-12-ref-3"
+            ],
+            "role": "point"
+          }
+        ],
+        "answerStatus": "answered",
+        "summary": "618预算执行率KPI权重是否从10%提至20%尚无定论，会议称待Owner审核，聊天称已确认但无生效日期。"
       }
     ]
   }

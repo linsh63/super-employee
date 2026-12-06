@@ -1,0 +1,130 @@
+{
+  "sessions": 12,
+  "sources": 92,
+  "turns": [
+    {
+      "session": "01",
+      "runId": "9701259e84bd4ba189b23458de526e35",
+      "recordedEvents": false,
+      "source": "recorded_qa",
+      "supplementalSummary": null
+    },
+    {
+      "session": "02",
+      "runId": "a3129568dda24249b55544ae7567272b",
+      "recordedEvents": true,
+      "source": "recorded_qa",
+      "supplementalSummary": null
+    },
+    {
+      "session": "03",
+      "runId": "292189d58c514b76903a52cae529355f",
+      "recordedEvents": true,
+      "source": "recorded_qa",
+      "supplementalSummary": null
+    },
+    {
+      "session": "04",
+      "runId": "e23b1c17ecde4f36a3553f339ab9b046",
+      "recordedEvents": false,
+      "source": "recorded_qa",
+      "supplementalSummary": null
+    },
+    {
+      "session": "05",
+      "runId": "db141146793e435abd7eb661ad5960f0",
+      "recordedEvents": false,
+      "source": "recorded_qa",
+      "supplementalSummary": null
+    },
+    {
+      "session": "05",
+      "runId": "1d7c9de3c5c74e959870f4248b17525a",
+      "recordedEvents": false,
+      "source": "recorded_qa",
+      "supplementalSummary": null
+    },
+    {
+      "session": "06",
+      "runId": "a72d7eb883a64781ade12acd534a8d5b",
+      "recordedEvents": false,
+      "source": "recorded_qa",
+      "supplementalSummary": null
+    },
+    {
+      "session": "07",
+      "runId": "a4f89fedfacc42348a49432c35f33dcb",
+      "recordedEvents": true,
+      "source": "recorded_qa",
+      "supplementalSummary": null
+    },
+    {
+      "session": "07",
+      "runId": "7cdf71805f3f4272a5b4333082dfe263",
+      "recordedEvents": true,
+      "source": "recorded_qa",
+      "supplementalSummary": null
+    },
+    {
+      "session": "08",
+      "runId": "a4f89fedfacc42348a49432c35f33dcb",
+      "recordedEvents": true,
+      "source": "recorded_qa",
+      "supplementalSummary": null
+    },
+    {
+      "session": "08",
+      "runId": "7cdf71805f3f4272a5b4333082dfe263",
+      "recordedEvents": true,
+      "source": "recorded_qa",
+      "supplementalSummary": null
+    },
+    {
+      "session": "08",
+      "runId": "f196fdaa2e564030a78cdd281de9dee0",
+      "recordedEvents": true,
+      "source": "recorded_qa",
+      "supplementalSummary": {
+        "summary": "记录中没有各渠道实际花费和实际ROI，只有计划预算，实际数据缺失。",
+        "elapsedMs": 1855,
+        "model": "deepseek-flash"
+      }
+    },
+    {
+      "session": "09",
+      "runId": "b243f5a60f614acd92a9eacd2fa36f36",
+      "recordedEvents": true,
+      "source": "recorded_qa",
+      "supplementalSummary": null
+    },
+    {
+      "session": "10",
+      "runId": "4a428a46683c455bab927c093b64f258",
+      "recordedEvents": true,
+      "source": "recorded_qa",
+      "supplementalSummary": null
+    },
+    {
+      "session": "11",
+      "runId": "6a79aa1972a048ce992b164c02ebbf93",
+      "recordedEvents": true,
+      "source": "simulated_feishu",
+      "supplementalSummary": {
+        "summary": "运营部建议将618 KPI 预算执行率权重从10%提至20%，尚未定论；另有记录称Owner已确认调整。",
+        "elapsedMs": 1218,
+        "model": "deepseek-flash"
+      }
+    },
+    {
+      "session": "12",
+      "runId": "0c8b27367bff42a3a2bb0db92d211d1e",
+      "recordedEvents": true,
+      "source": "simulated_feishu",
+      "supplementalSummary": {
+        "summary": "618预算执行率KPI权重是否从10%提至20%尚无定论，会议称待Owner审核，聊天称已确认但无生效日期。",
+        "elapsedMs": 984,
+        "model": "deepseek-flash"
+      }
+    }
+  ]
+}
