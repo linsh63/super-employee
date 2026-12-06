@@ -19,6 +19,7 @@ import {
   SEED_USERS,
 } from '@/services/mock/seed';
 import { DEMO_REPLAYS } from '@/services/mock/seed/demoReplays';
+import { DEMO_CALENDAR_MEETINGS } from '@/services/mock/seed/sourceOptions';
 import type { ChatStreamUpdate } from '@/types/domain';
 import type {
   AiMessage,
@@ -245,6 +246,33 @@ export const coreMockService: ICoreServices = {
       return mockTeams
         .filter((team) => team.members.some((m) => m.userId === user.id))
         .map(cloneTeam);
+    },
+    async listFeishuGroups(teamId) {
+      const user = findUserOrFallback(getStoredUserId());
+      const team = mockTeams.find((entry) => entry.id === teamId);
+      const groups = team?.externalGroups
+        .filter((group) => group.platform === 'feishu' && group.memberUserIds.includes(user.id))
+        .map(({ id, groupName, memberCount, isMultiProject }) => ({ id, groupName, memberCount, isMultiProject })) ?? [];
+      return { appId: 'demo-superemployee', ready: true, groups };
+    },
+    async listFeishuCalendarMeetings(teamId) {
+      const user = findUserOrFallback(getStoredUserId());
+      const team = mockTeams.find((entry) => entry.id === teamId);
+      const names = new Set(team ? getUserVisibleProjectNames(team, user.id) : []);
+      const projects = new Set(team?.projects.filter((project) => names.has(project.name)).map((project) => project.id));
+      return {
+        status: 'ready',
+        meetings: DEMO_CALENDAR_MEETINGS.filter((meeting) => projects.has(meeting.projectId))
+          .map(({ meetingNumber, name, startsAt }) => ({ meetingNumber, name, startsAt })),
+      };
+    },
+    async queueProjectSources(teamId, projectId, sources, newExternalGroups) {
+      const project = mockTeams.find((team) => team.id === teamId)?.projects.find((entry) => entry.id === projectId);
+      if (!project) throw new Error('未找到对应项目');
+      const combined = new Map((project.dataSources ?? []).map((source) => [source.externalRefId ?? source.id, source]));
+      for (const source of sources) combined.set(source.externalRefId ?? source.id, source);
+      await coreMockService.team.updateProjectDataSources(teamId, projectId, [...combined.values()], newExternalGroups);
+      return { id: `mock-source-${Date.now()}`, status: 'ready', project_id: projectId, error: null };
     },
     async createTeam({ userId, name, description }) {
       const user = findUserOrFallback(userId);

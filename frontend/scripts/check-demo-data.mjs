@@ -3,6 +3,7 @@ import {
   DEMO_TEAM, DEMO_USERS, DEMO_SPACE_ITEMS, DEMO_SESSIONS,
 } from '../src/services/mock/seed/demoSnapshot.ts';
 import { DEMO_REPLAYS } from '../src/services/mock/seed/demoReplays.ts';
+import { DEMO_CALENDAR_MEETINGS } from '../src/services/mock/seed/sourceOptions.ts';
 
 const normalize = (text) => text.replace(/[\s*`_~|#>]/g, '').toLowerCase();
 assert.equal(DEMO_TEAM.projects.length, 20);
@@ -13,6 +14,23 @@ const sources = new Map(DEMO_SPACE_ITEMS.map((item) => [item.id, item]));
 const primaryGroupIds = DEMO_TEAM.projects.flatMap((project) => project.boundGroupIds);
 assert.equal(primaryGroupIds.length, 20);
 assert.equal(new Set(primaryGroupIds).size, 20);
+assert.equal(DEMO_CALENDAR_MEETINGS.length, 40);
+assert.equal(new Set(DEMO_CALENDAR_MEETINGS.map((meeting) => meeting.meetingNumber)).size, 40);
+for (const project of DEMO_TEAM.projects) {
+  const group = DEMO_TEAM.externalGroups.find((entry) => project.boundGroupIds.includes(entry.id));
+  assert.equal(group.platform, 'feishu');
+  assert.equal(group.groupName, project.name + ' · 项目群');
+  assert.equal(group.isMultiProject, false);
+  assert.equal(DEMO_CALENDAR_MEETINGS.filter((meeting) => meeting.projectId === project.id).length, 2);
+  for (const source of project.dataSources ?? []) {
+    if (source.kind === 'group_chat') {
+      assert(DEMO_TEAM.externalGroups.some((entry) => entry.id === source.externalRefId));
+    }
+    if (source.provider === 'feishu_meeting') {
+      assert(DEMO_CALENDAR_MEETINGS.some((meeting) => meeting.meetingNumber === source.externalRefId));
+    }
+  }
+}
 const hire = DEMO_USERS.find((user) => user.name === '许知夏');
 for (const groupId of primaryGroupIds) {
   assert(DEMO_TEAM.externalGroups.some((group) =>

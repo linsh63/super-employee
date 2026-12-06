@@ -582,27 +582,20 @@ export const DEMO_TEAM: TeamWorkspace = {
       ],
       "dataSources": [
         {
+          "id": "demo-binding-group-proj-campaign-618",
           "kind": "group_chat",
           "provider": "feishu",
           "providerLabel": "飞书",
-          "name": "林思涵",
-          "id": "demo-binding-0e36b88641b9",
-          "externalRefId": "demo-group-8527a891e224"
+          "name": "618大促上线 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-campaign-618"
         },
         {
-          "kind": "group_chat",
-          "provider": "feishu",
-          "providerLabel": "飞书",
-          "name": "SuperEmployee 身份核验",
-          "id": "demo-binding-3e4dfc632cae",
-          "externalRefId": "demo-group-d4735e3a265e"
-        },
-        {
+          "id": "demo-binding-meeting-proj-campaign-618",
           "kind": "meeting",
           "provider": "feishu_meeting",
           "providerLabel": "飞书会议",
-          "name": "618 项目周会（测试）",
-          "id": "demo-binding-7d0fac493236"
+          "name": "618大促上线 · 项目周会",
+          "externalRefId": "900000001"
         }
       ]
     },
@@ -615,7 +608,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-6b51d431df5d"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-campaign-flagship",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "旗舰店季度推广 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-campaign-flagship"
+        },
+        {
+          "id": "demo-binding-meeting-proj-campaign-flagship",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "旗舰店季度推广 · 项目周会",
+          "externalRefId": "900000003"
+        }
+      ]
     },
     {
       "name": "直通车投放优化",
@@ -626,7 +636,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-9400f1b21cb5"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-search-ads",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "直通车投放优化 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-search-ads"
+        },
+        {
+          "id": "demo-binding-meeting-proj-search-ads",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "直通车投放优化 · 项目周会",
+          "externalRefId": "900000005"
+        }
+      ]
     },
     {
       "name": "爆品与问题商品治理",
@@ -639,12 +666,20 @@ export const DEMO_TEAM: TeamWorkspace = {
       ],
       "dataSources": [
         {
+          "id": "demo-binding-group-proj-merch-quality",
           "kind": "group_chat",
           "provider": "feishu",
           "providerLabel": "飞书",
-          "name": "SuperEmployee 身份核验",
-          "id": "demo-binding-b5d6d8849d2f",
-          "externalRefId": "demo-group-d4735e3a265e"
+          "name": "爆品与问题商品治理 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-merch-quality"
+        },
+        {
+          "id": "demo-binding-meeting-proj-merch-quality",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "爆品与问题商品治理 · 项目周会",
+          "externalRefId": "900000007"
         }
       ]
     },
@@ -657,7 +692,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-4fc82b26aecb"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-platform-events",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "平台活动提报 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-platform-events"
+        },
+        {
+          "id": "demo-binding-meeting-proj-platform-events",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "平台活动提报 · 项目周会",
+          "externalRefId": "900000009"
+        }
+      ]
     },
     {
       "name": "活动转化漏斗",
@@ -668,7 +720,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-e629fa6598d7"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-growth-funnel",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "活动转化漏斗 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-growth-funnel"
+        },
+        {
+          "id": "demo-binding-meeting-proj-growth-funnel",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "活动转化漏斗 · 项目周会",
+          "externalRefId": "900000011"
+        }
+      ]
     },
     {
       "name": "大促预算与费控",
@@ -679,7 +748,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-19581e27de7c"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-campaign-finance",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "大促预算与费控 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-campaign-finance"
+        },
+        {
+          "id": "demo-binding-meeting-proj-campaign-finance",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "大促预算与费控 · 项目周会",
+          "externalRefId": "900000013"
+        }
+      ]
     },
     {
       "name": "营销绩效复盘",
@@ -690,7 +776,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-6f4b6612125f"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-performance-review",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "营销绩效复盘 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-performance-review"
+        },
+        {
+          "id": "demo-binding-meeting-proj-performance-review",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "营销绩效复盘 · 项目周会",
+          "externalRefId": "900000015"
+        }
+      ]
     },
     {
       "name": "行业竞品监测",
@@ -701,7 +804,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-785f3ec7eb32"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-market-research",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "行业竞品监测 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-market-research"
+        },
+        {
+          "id": "demo-binding-meeting-proj-market-research",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "行业竞品监测 · 项目周会",
+          "externalRefId": "900000017"
+        }
+      ]
     },
     {
       "name": "社群用户运营",
@@ -712,7 +832,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-f5ca38f748a1"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-community-ops",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "社群用户运营 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-community-ops"
+        },
+        {
+          "id": "demo-binding-meeting-proj-community-ops",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "社群用户运营 · 项目周会",
+          "externalRefId": "900000019"
+        }
+      ]
     },
     {
       "name": "渠道合作拓展",
@@ -723,7 +860,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-b17ef6d19c7a"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-channel-partners",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "渠道合作拓展 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-channel-partners"
+        },
+        {
+          "id": "demo-binding-meeting-proj-channel-partners",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "渠道合作拓展 · 项目周会",
+          "externalRefId": "900000021"
+        }
+      ]
     },
     {
       "name": "旗舰店推广费用核对",
@@ -734,7 +888,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-3fdba35f04dc"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-ad-expenses",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "旗舰店推广费用核对 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-ad-expenses"
+        },
+        {
+          "id": "demo-binding-meeting-proj-ad-expenses",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "旗舰店推广费用核对 · 项目周会",
+          "externalRefId": "900000023"
+        }
+      ]
     },
     {
       "name": "商品库存盘点",
@@ -745,7 +916,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-7902699be42c"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-inventory-control",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "商品库存盘点 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-inventory-control"
+        },
+        {
+          "id": "demo-binding-meeting-proj-inventory-control",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "商品库存盘点 · 项目周会",
+          "externalRefId": "900000025"
+        }
+      ]
     },
     {
       "name": "商品出入库异常",
@@ -756,7 +944,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-e7f6c011776e"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-stock-exceptions",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "商品出入库异常 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-stock-exceptions"
+        },
+        {
+          "id": "demo-binding-meeting-proj-stock-exceptions",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "商品出入库异常 · 项目周会",
+          "externalRefId": "900000027"
+        }
+      ]
     },
     {
       "name": "采购交付与验收",
@@ -767,7 +972,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-c2356069e9d1"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-purchase-receipt",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "采购交付与验收 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-purchase-receipt"
+        },
+        {
+          "id": "demo-binding-meeting-proj-purchase-receipt",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "采购交付与验收 · 项目周会",
+          "externalRefId": "900000029"
+        }
+      ]
     },
     {
       "name": "渠道合同与合规",
@@ -778,7 +1000,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-4523540f1504"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-partner-contracts",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "渠道合同与合规 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-partner-contracts"
+        },
+        {
+          "id": "demo-binding-meeting-proj-partner-contracts",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "渠道合同与合规 · 项目周会",
+          "externalRefId": "900000031"
+        }
+      ]
     },
     {
       "name": "退款与资金结算",
@@ -789,7 +1028,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-535fa30d7e25"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-refund-settlement",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "退款与资金结算 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-refund-settlement"
+        },
+        {
+          "id": "demo-binding-meeting-proj-refund-settlement",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "退款与资金结算 · 项目周会",
+          "externalRefId": "900000033"
+        }
+      ]
     },
     {
       "name": "区域销售分析",
@@ -800,7 +1056,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-ef2d127de37b"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-regional-sales",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "区域销售分析 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-regional-sales"
+        },
+        {
+          "id": "demo-binding-meeting-proj-regional-sales",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "区域销售分析 · 项目周会",
+          "externalRefId": "900000035"
+        }
+      ]
     },
     {
       "name": "商品成本与利润",
@@ -811,7 +1084,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-2c624232cdd2"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-sku-margin",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "商品成本与利润 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-sku-margin"
+        },
+        {
+          "id": "demo-binding-meeting-proj-sku-margin",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "商品成本与利润 · 项目周会",
+          "externalRefId": "900000037"
+        }
+      ]
     },
     {
       "name": "实体服务接口重构",
@@ -822,7 +1112,24 @@ export const DEMO_TEAM: TeamWorkspace = {
       "boundGroupIds": [
         "demo-group-4a44dc153642"
       ],
-      "dataSources": []
+      "dataSources": [
+        {
+          "id": "demo-binding-group-proj-entity-api",
+          "kind": "group_chat",
+          "provider": "feishu",
+          "providerLabel": "飞书",
+          "name": "实体服务接口重构 · 资料同步群",
+          "externalRefId": "demo-source-group-proj-entity-api"
+        },
+        {
+          "id": "demo-binding-meeting-proj-entity-api",
+          "kind": "meeting",
+          "provider": "feishu_meeting",
+          "providerLabel": "飞书会议",
+          "name": "实体服务接口重构 · 项目周会",
+          "externalRefId": "900000039"
+        }
+      ]
     }
   ],
   "externalGroups": [
@@ -851,8 +1158,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 0
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-ef2d127de37b",
       "groupName": "区域销售分析 · 项目群",
@@ -866,8 +1173,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 5
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-e7f6c011776e",
       "groupName": "商品出入库异常 · 项目群",
@@ -881,8 +1188,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 5
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-7902699be42c",
       "groupName": "商品库存盘点 · 项目群",
@@ -896,8 +1203,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 5
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-2c624232cdd2",
       "groupName": "商品成本与利润 · 项目群",
@@ -911,8 +1218,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 5
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-19581e27de7c",
       "groupName": "大促预算与费控 · 项目群",
@@ -926,8 +1233,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 5
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-4a44dc153642",
       "groupName": "实体服务接口重构 · 项目群",
@@ -938,8 +1245,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 2
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-4fc82b26aecb",
       "groupName": "平台活动提报 · 项目群",
@@ -968,8 +1275,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 5
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-3fdba35f04dc",
       "groupName": "旗舰店推广费用核对 · 项目群",
@@ -992,8 +1299,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 0
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-e629fa6598d7",
       "groupName": "活动转化漏斗 · 项目群",
@@ -1007,8 +1314,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 5
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-b17ef6d19c7a",
       "groupName": "渠道合作拓展 · 项目群",
@@ -1022,8 +1329,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 5
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-4523540f1504",
       "groupName": "渠道合同与合规 · 项目群",
@@ -1037,8 +1344,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 5
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-4ec9599fc203",
       "groupName": "爆品与问题商品治理 · 项目群",
@@ -1052,8 +1359,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 5
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-9400f1b21cb5",
       "groupName": "直通车投放优化 · 项目群",
@@ -1067,8 +1374,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 5
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-f5ca38f748a1",
       "groupName": "社群用户运营 · 项目群",
@@ -1082,8 +1389,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 5
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-6f4b6612125f",
       "groupName": "营销绩效复盘 · 项目群",
@@ -1097,8 +1404,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 5
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-785f3ec7eb32",
       "groupName": "行业竞品监测 · 项目群",
@@ -1112,8 +1419,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 5
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-535fa30d7e25",
       "groupName": "退款与资金结算 · 项目群",
@@ -1127,8 +1434,8 @@ export const DEMO_TEAM: TeamWorkspace = {
       "memberCount": 5
     },
     {
-      "platform": "internal",
-      "platformLabel": "演练",
+      "platform": "feishu",
+      "platformLabel": "飞书",
       "isMultiProject": false,
       "id": "demo-group-c2356069e9d1",
       "groupName": "采购交付与验收 · 项目群",
@@ -1140,6 +1447,462 @@ export const DEMO_TEAM: TeamWorkspace = {
         "user-owner"
       ],
       "memberCount": 5
+    },
+    {
+      "id": "demo-source-group-proj-campaign-618",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "618大促上线 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "user-newhire",
+        "demo-member-214303487fb6",
+        "demo-member-1664ae51b533",
+        "user-proj-b",
+        "user-owner"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-campaign-flagship",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "旗舰店季度推广 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "demo-member-dd6ebd247558",
+        "user-newhire",
+        "demo-member-214303487fb6",
+        "demo-member-db5358f9440a",
+        "user-owner"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-search-ads",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "直通车投放优化 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "demo-member-8aae29c87257",
+        "user-newhire",
+        "demo-member-214303487fb6",
+        "user-owner",
+        "demo-member-e3c08a7ed953"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-merch-quality",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "爆品与问题商品治理 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "user-newhire",
+        "demo-member-214303487fb6",
+        "demo-member-62e740c4ba0a",
+        "user-owner",
+        "demo-member-4f29ff1175f6"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-platform-events",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "平台活动提报 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "demo-member-cacf5144895e",
+        "user-newhire",
+        "demo-member-056092ce38ef",
+        "demo-member-214303487fb6",
+        "user-owner"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-growth-funnel",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "活动转化漏斗 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "user-newhire",
+        "demo-member-214303487fb6",
+        "demo-member-454418c042c2",
+        "demo-member-e93e29faf3fc",
+        "user-owner"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-campaign-finance",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "大促预算与费控 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "user-newhire",
+        "demo-member-214303487fb6",
+        "demo-member-08b3c5aeeec8",
+        "demo-member-558f48de11b9",
+        "user-owner"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-performance-review",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "营销绩效复盘 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "user-newhire",
+        "demo-member-214303487fb6",
+        "demo-member-5c7e7071f2fc",
+        "user-owner",
+        "demo-member-379009c8e609"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-market-research",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "行业竞品监测 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "user-newhire",
+        "demo-member-09e71e821ed8",
+        "demo-member-214303487fb6",
+        "demo-member-33afa1ea7702",
+        "user-owner"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-community-ops",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "社群用户运营 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "demo-member-1fd36ebff9ca",
+        "user-newhire",
+        "demo-member-214303487fb6",
+        "demo-member-d0a6e1578135",
+        "user-owner"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-channel-partners",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "渠道合作拓展 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "demo-member-9167178c09ef",
+        "user-newhire",
+        "demo-member-214303487fb6",
+        "demo-member-a0be13f0adaf",
+        "user-owner"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-ad-expenses",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "旗舰店推广费用核对 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "user-newhire",
+        "demo-member-214303487fb6",
+        "demo-member-7412186f772c",
+        "demo-member-d1d10b1d6360",
+        "user-owner"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-inventory-control",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "商品库存盘点 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "demo-member-99d69ff56356",
+        "demo-member-14516c6f4d57",
+        "user-newhire",
+        "demo-member-214303487fb6",
+        "user-owner"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-stock-exceptions",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "商品出入库异常 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "user-newhire",
+        "demo-member-214303487fb6",
+        "demo-member-7ac8f9f77650",
+        "user-owner",
+        "demo-member-ac1f82aa3c8d"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-purchase-receipt",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "采购交付与验收 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "user-newhire",
+        "demo-member-214303487fb6",
+        "demo-member-dfe66604a16d",
+        "demo-member-28780821bc96",
+        "user-owner"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-partner-contracts",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "渠道合同与合规 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "user-newhire",
+        "demo-member-214303487fb6",
+        "demo-member-a0d65ee4904e",
+        "demo-member-dcdd39ecc408",
+        "user-owner"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-refund-settlement",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "退款与资金结算 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "demo-member-47dc5e3851c8",
+        "demo-member-1fa25f017cb7",
+        "user-newhire",
+        "demo-member-214303487fb6",
+        "user-owner"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-regional-sales",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "区域销售分析 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "demo-member-b67583522c21",
+        "user-newhire",
+        "demo-member-214303487fb6",
+        "demo-member-4a35de0ce14a",
+        "user-owner"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-sku-margin",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "商品成本与利润 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 5,
+      "memberUserIds": [
+        "demo-member-b231616591d6",
+        "user-newhire",
+        "demo-member-214303487fb6",
+        "user-owner",
+        "demo-member-0ae8c4e98ec6"
+      ]
+    },
+    {
+      "id": "demo-source-group-proj-entity-api",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "实体服务接口重构 · 资料同步群",
+      "isMultiProject": true,
+      "memberCount": 2,
+      "memberUserIds": [
+        "user-newhire",
+        "user-owner"
+      ]
+    },
+    {
+      "id": "demo-available-group-1",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "新品筹备 · 项目群",
+      "isMultiProject": false,
+      "memberCount": 43,
+      "memberUserIds": [
+        "user-newhire",
+        "user-owner",
+        "user-proj-b",
+        "demo-member-214303487fb6",
+        "demo-member-1664ae51b533",
+        "demo-member-dd6ebd247558",
+        "demo-member-db5358f9440a",
+        "demo-member-e3c08a7ed953",
+        "demo-member-8aae29c87257",
+        "demo-member-62e740c4ba0a",
+        "demo-member-4f29ff1175f6",
+        "demo-member-056092ce38ef",
+        "demo-member-cacf5144895e",
+        "demo-member-454418c042c2",
+        "demo-member-e93e29faf3fc",
+        "demo-member-558f48de11b9",
+        "demo-member-08b3c5aeeec8",
+        "demo-member-5c7e7071f2fc",
+        "demo-member-379009c8e609",
+        "demo-member-09e71e821ed8",
+        "demo-member-33afa1ea7702",
+        "demo-member-1fd36ebff9ca",
+        "demo-member-d0a6e1578135",
+        "demo-member-9167178c09ef",
+        "demo-member-a0be13f0adaf",
+        "demo-member-7412186f772c",
+        "demo-member-d1d10b1d6360",
+        "demo-member-99d69ff56356",
+        "demo-member-14516c6f4d57",
+        "demo-member-7ac8f9f77650",
+        "demo-member-ac1f82aa3c8d",
+        "demo-member-c3bfc05ab7e2",
+        "demo-member-56c605126ad5",
+        "demo-member-28780821bc96",
+        "demo-member-dfe66604a16d",
+        "demo-member-dcdd39ecc408",
+        "demo-member-a0d65ee4904e",
+        "demo-member-47dc5e3851c8",
+        "demo-member-1fa25f017cb7",
+        "demo-member-4a35de0ce14a",
+        "demo-member-b67583522c21",
+        "demo-member-b231616591d6",
+        "demo-member-0ae8c4e98ec6"
+      ]
+    },
+    {
+      "id": "demo-available-group-2",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "大促联调 · 项目群",
+      "isMultiProject": false,
+      "memberCount": 43,
+      "memberUserIds": [
+        "user-newhire",
+        "user-owner",
+        "user-proj-b",
+        "demo-member-214303487fb6",
+        "demo-member-1664ae51b533",
+        "demo-member-dd6ebd247558",
+        "demo-member-db5358f9440a",
+        "demo-member-e3c08a7ed953",
+        "demo-member-8aae29c87257",
+        "demo-member-62e740c4ba0a",
+        "demo-member-4f29ff1175f6",
+        "demo-member-056092ce38ef",
+        "demo-member-cacf5144895e",
+        "demo-member-454418c042c2",
+        "demo-member-e93e29faf3fc",
+        "demo-member-558f48de11b9",
+        "demo-member-08b3c5aeeec8",
+        "demo-member-5c7e7071f2fc",
+        "demo-member-379009c8e609",
+        "demo-member-09e71e821ed8",
+        "demo-member-33afa1ea7702",
+        "demo-member-1fd36ebff9ca",
+        "demo-member-d0a6e1578135",
+        "demo-member-9167178c09ef",
+        "demo-member-a0be13f0adaf",
+        "demo-member-7412186f772c",
+        "demo-member-d1d10b1d6360",
+        "demo-member-99d69ff56356",
+        "demo-member-14516c6f4d57",
+        "demo-member-7ac8f9f77650",
+        "demo-member-ac1f82aa3c8d",
+        "demo-member-c3bfc05ab7e2",
+        "demo-member-56c605126ad5",
+        "demo-member-28780821bc96",
+        "demo-member-dfe66604a16d",
+        "demo-member-dcdd39ecc408",
+        "demo-member-a0d65ee4904e",
+        "demo-member-47dc5e3851c8",
+        "demo-member-1fa25f017cb7",
+        "demo-member-4a35de0ce14a",
+        "demo-member-b67583522c21",
+        "demo-member-b231616591d6",
+        "demo-member-0ae8c4e98ec6"
+      ]
+    },
+    {
+      "id": "demo-available-group-3",
+      "platform": "feishu",
+      "platformLabel": "飞书",
+      "groupName": "渠道增长 · 项目群",
+      "isMultiProject": false,
+      "memberCount": 43,
+      "memberUserIds": [
+        "user-newhire",
+        "user-owner",
+        "user-proj-b",
+        "demo-member-214303487fb6",
+        "demo-member-1664ae51b533",
+        "demo-member-dd6ebd247558",
+        "demo-member-db5358f9440a",
+        "demo-member-e3c08a7ed953",
+        "demo-member-8aae29c87257",
+        "demo-member-62e740c4ba0a",
+        "demo-member-4f29ff1175f6",
+        "demo-member-056092ce38ef",
+        "demo-member-cacf5144895e",
+        "demo-member-454418c042c2",
+        "demo-member-e93e29faf3fc",
+        "demo-member-558f48de11b9",
+        "demo-member-08b3c5aeeec8",
+        "demo-member-5c7e7071f2fc",
+        "demo-member-379009c8e609",
+        "demo-member-09e71e821ed8",
+        "demo-member-33afa1ea7702",
+        "demo-member-1fd36ebff9ca",
+        "demo-member-d0a6e1578135",
+        "demo-member-9167178c09ef",
+        "demo-member-a0be13f0adaf",
+        "demo-member-7412186f772c",
+        "demo-member-d1d10b1d6360",
+        "demo-member-99d69ff56356",
+        "demo-member-14516c6f4d57",
+        "demo-member-7ac8f9f77650",
+        "demo-member-ac1f82aa3c8d",
+        "demo-member-c3bfc05ab7e2",
+        "demo-member-56c605126ad5",
+        "demo-member-28780821bc96",
+        "demo-member-dfe66604a16d",
+        "demo-member-dcdd39ecc408",
+        "demo-member-a0d65ee4904e",
+        "demo-member-47dc5e3851c8",
+        "demo-member-1fa25f017cb7",
+        "demo-member-4a35de0ce14a",
+        "demo-member-b67583522c21",
+        "demo-member-b231616591d6",
+        "demo-member-0ae8c4e98ec6"
+      ]
     }
   ]
 };
