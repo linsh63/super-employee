@@ -2017,52 +2017,6 @@ export const DEMO_SPACE_ITEMS: SpaceItem[] = [
     "editable": true,
     "assignable": true,
     "type": "document",
-    "title": "未Juan文档.md",
-    "content": "Dada",
-    "tags": [
-      "通用"
-    ],
-    "personalTags": [],
-    "sourceKind": "manual",
-    "authorName": "顾明远",
-    "authorAvatarText": "顾",
-    "authorAvatarColor": "primary",
-    "sourceDetail": "未Juan文档.md",
-    "sizeLabel": "4 B",
-    "updatedAt": "2026-12-04 19:23",
-    "updatedOrder": 1796383429.6410568,
-    "ingestState": "ready",
-    "id": "demo-source-c1b89a63aa5c",
-    "teamId": "team-ecommerce-demo",
-    "projectId": "proj-shared"
-  },
-  {
-    "editable": true,
-    "assignable": true,
-    "type": "document",
-    "title": "hhhh.md",
-    "content": "hhhhh",
-    "tags": [
-      "通用"
-    ],
-    "personalTags": [],
-    "sourceKind": "manual",
-    "authorName": "顾明远",
-    "authorAvatarText": "顾",
-    "authorAvatarColor": "primary",
-    "sourceDetail": "hhhh.md",
-    "sizeLabel": "5 B",
-    "updatedAt": "2026-12-04 19:23",
-    "updatedOrder": 1796383410.8694968,
-    "ingestState": "ready",
-    "id": "demo-source-e88b76284c2d",
-    "teamId": "team-ecommerce-demo",
-    "projectId": "proj-shared"
-  },
-  {
-    "editable": true,
-    "assignable": true,
-    "type": "document",
     "title": "IntegrationTest_1.java.md",
     "content": "```java\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.api.DisplayName;\nimport org.springframework.beans.factory.annotation.Autowired;\nimport org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;\nimport org.springframework.boot.test.context.SpringBootTest;\nimport org.springframework.test.web.servlet.MockMvc;\n\nimport static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;\nimport static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;\n\n@SpringBootTest\n@AutoConfigureMockMvc\n@DisplayName(\"Integration Test Suite CLASS\")\nclass IntegrationTest_1 {\n\n    @Autowired\n    private MockMvc mockMvc;\n```\n\n## testGetAllEntities\n\n```java\n    @Test\n    @DisplayName(\"Should get all entities via REST endpoint\")\n    void testGetAllEntities() throws Exception {\n        mockMvc.perform(get(\"/api/v1/entities\"))\n                .andExpect(status().isOk())\n                .andExpect(jsonPath(\"$.data\").isArray());\n    }\n```\n\n## testCreateEntity\n\n```java\n    @Test\n    @DisplayName(\"Should create entity via REST endpoint\")\n    void testCreateEntity() throws Exception {\n        mockMvc.perform(post(\"/api/v1/entities\")\n                .contentType(\"application/json\")\n                .content(\"{\\\"name\\\": \\\"Test Entity\\\", \\\"status\\\": \\\"ACTIVE\\\"}\"))\n                .andExpect(status().isCreated())\n                .andExpect(jsonPath(\"$.id\").exists());\n    }\n```\n\n## testGetEntityById\n\n```java\n    @Test\n    @DisplayName(\"Should get entity by id via REST endpoint\")\n    void testGetEntityById() throws Exception {\n        mockMvc.perform(get(\"/api/v1/entities/1\"))\n                .andExpect(status().isOk())\n                .andExpect(jsonPath(\"$.id\").value(1));\n    }\n```\n\n## testUpdateEntity\n\n```java\n    @Test\n    @DisplayName(\"Should update entity via REST endpoint\")\n    void testUpdateEntity() throws Exception {\n        mockMvc.perform(put(\"/api/v1/entities/1\")\n                .contentType(\"application/json\")\n                .content(\"{\\\"name\\\": \\\"Updated Entity\\\", \\\"status\\\": \\\"ACTIVE\\\"}\"))\n                .andExpect(status().isOk());\n    }\n```\n\n## testDeleteEntity\n\n```java\n    @Test\n    @DisplayName(\"Should delete entity via REST endpoint\")\n    void testDeleteEntity() throws Exception {\n        mockMvc.perform(delete(\"/api/v1/entities/1\"))\n                .andExpect(status().isNoContent());\n    }\n}\n```",
     "tags": [
