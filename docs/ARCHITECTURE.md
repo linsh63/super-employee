@@ -18,6 +18,15 @@
 | 图标库 | **Lucide React** | 线条干净统一、轻量化，适合现代协作软件与 Gemini 风格对话界面 |
 | Markdown 排版 | 轻量 Markdown 渲染与块级快捷编辑组件（如 `react-markdown` + 自定义轻量编辑器） | 类飞书清爽编写体验与清晰引用渲染，控制包体积 |
 
+Space 可编辑文档目前使用 Tiptap。表格采用同版本的
+[`@tiptap/extension-table` 3.35.1](https://tiptap.dev/docs/editor/extensions/nodes/table)
+及 [`turndown-plugin-gfm` 1.0.2](https://github.com/mixmark-io/turndown-plugin-gfm)
+的表格转换规则，两者均为 MIT 许可。打开时保留行列；保存时去除列宽布局节点，
+保留 GFM 表头、空单元格、对齐、单元格换行及转义竖线。引用定位只做展示，
+不触发保存。相关浏览器回归见 `frontend/tests/space_tables_browser.py`：启动 Vite 后，
+使用安装了 Playwright 及 Chromium 的 Python 运行该脚本，可通过 `--base-url` 指定端口，
+通过 `--markdown-file` 检查实际导出的 Markdown。测试只在浏览器内编辑，不写入业务 API。
+
 ### 1.2 三条硬性部署与对接约束
 1. **纯静态 SPA 交付**：最终 `npm run build` 产出纯静态 `dist/` 目录，直接交给 Python FastAPI（`StaticFiles` + SPA HTML fallback）单进程托管；**严禁引入任何依赖 Node 服务端运行时的 SSR、Server Actions 或 BFF 层**。
 2. **本地开发代理**：`vite.config.ts` 预留 `/api/v1` 代理配置指向本地 FastAPI 地址（如 `VITE_API_PROXY_TARGET=http://127.0.0.1:8000`）。

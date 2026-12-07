@@ -7,8 +7,10 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { BubbleMenu } from '@tiptap/react/menus';
 import StarterKit from '@tiptap/starter-kit';
+import { TableKit } from '@tiptap/extension-table';
 import { marked } from 'marked';
 import TurndownService from 'turndown';
+import { tables } from 'turndown-plugin-gfm';
 
 function createTurndown(): TurndownService {
   const td = new TurndownService({
@@ -16,6 +18,19 @@ function createTurndown(): TurndownService {
     bulletListMarker: '-',
     codeBlockStyle: 'fenced',
     emDelimiter: '*',
+  });
+  td.use(tables);
+  // Tiptap cells contain paragraphs. Keep them on one GFM row, preserve empty
+  // cells/line breaks, and escape literal pipes so they cannot create columns.
+  td.addRule('editorTableCell', {
+    filter: ['th', 'td'],
+    replacement: (content, node) => {
+      const cell = node as HTMLTableCellElement;
+      // The GFM plugin reads align from the heading cells after their conversion.
+      if (cell.style.textAlign) cell.setAttribute('align', cell.style.textAlign);
+      const value = content.trim().replace(/\|/g, '\\|').replace(/\s*\n+\s*/g, '<br>');
+      return `${cell.cellIndex === 0 ? '| ' : ' '}${value} |`;
+    },
   });
   td.addRule('strikethrough', {
     filter: (node) =>
@@ -36,7 +51,7 @@ function markdownToHtml(markdown: string): string {
 
 /** 去除空白与常见中英文标点，便于在排版/加粗拆分后仍精准命中原文 */
 function normalizeForMatch(text: string): string {
-  return text.replace(/[\s，。、；：！？,.!?;:（）()【】[\]「」“”"'`*_~-]/g, '').toLowerCase();
+  return text.replace(/[\s，。、；：！？,.!?;:（）()【】[\]「」“”"'`*_~|\-]/g, '').toLowerCase();
 }
 
 interface SnippetMatchRange {
@@ -105,6 +120,13 @@ function findSnippetMatchRange(doc: PmNode, snippet: string): SnippetMatchRange 
       let blockDepth = $pos.depth;
       while (blockDepth > 1 && !$pos.node(blockDepth).isTextblock) {
         blockDepth -= 1;
+      }
+      // A table citation identifies a whole row rather than one cell paragraph.
+      for (let depth = $pos.depth; depth > 0; depth -= 1) {
+        if ($pos.node(depth).type.name === 'tableRow') {
+          blockDepth = depth;
+          break;
+        }
       }
       const blockFrom = $pos.before(blockDepth);
       const blockTo = $pos.after(blockDepth);
@@ -219,6 +241,7 @@ export function WysiwygDocEditor({
       StarterKit.configure({
         heading: { levels: [1, 2, 3] },
       }),
+      TableKit.configure({ table: { renderWrapper: true } }),
       Placeholder.configure({
         placeholder: '直接输入内容，支持 # 标题、- 列表、> 引用、**加粗** 等快捷排版…',
       }),
@@ -227,8 +250,15 @@ export function WysiwygDocEditor({
     content: initialHtml,
     editable: !readOnly,
     autofocus: false,
-    onUpdate({ editor: currentEditor }) {
-      const html = currentEditor.getHTML();
+    onUpdate({ editor: currentEditor, transaction }) {
+      // Selection/highlight transactions may append Tiptap's trailing paragraph.
+      // Only an actual document edit should start autosave or rebuild its index.
+      if (!transaction.docChanged) return;
+      const html = document.createElement('div');
+      html.innerHTML = currentEditor.getHTML();
+      // Tiptap emits a colgroup for visual widths. The GFM table plugin expects
+      // the heading/body first; colgroup has no Markdown content to preserve.
+      html.querySelectorAll('table > colgroup').forEach((node) => node.remove());
       const markdown = currentEditor.isEmpty ? '' : turndown.turndown(html).trimEnd();
       latestMarkdownRef.current = markdown;
       dirtyRef.current = true;
