@@ -20,6 +20,7 @@ import { useLayoutStore } from '@/stores/useLayoutStore';
 import { useSpaceStore } from '@/stores/useSpaceStore';
 import { useTeamStore } from '@/stores/useTeamStore';
 import { useThemeStore } from '@/stores/useThemeStore';
+import { usePermissionSync } from '@/hooks/usePermissionSync';
 
 /**
  * 选中态实心填充 Home 图标（与 ChatGPT 桌面端左窄栏视觉一致）
@@ -84,6 +85,7 @@ export function AppShell() {
   const { toggleSidebar, syncViewport } = useLayoutStore();
   const { mode, toggleMode } = useThemeStore();
   const loadTeams = useTeamStore((s) => s.loadTeams);
+  usePermissionSync(currentUser);
 
   useEffect(() => {
     const onResize = () => syncViewport(window.innerWidth);

@@ -24,6 +24,7 @@ import type {
  * 后续对接 Python FastAPI 后端时，仅替换此契约对应的 ApiService 实现即可，UI 组件零改动。
  */
 export interface IAuthService {
+  accessRevision?(): Promise<number>;
   listDemoUsers(): Promise<UserProfile[]>;
   bootstrapSession(preferredRoleId?: string): Promise<AuthSession | null>;
   switchDemoUser(userId: string): Promise<AuthSession>;
@@ -134,6 +135,7 @@ export interface ITeamService {
     projectId: string,
     boundGroupIds: string[],
     newExternalGroups?: NewExternalGroupInput[],
+    expectedBoundGroupId?: string,
   ): Promise<void>;
   updateProjectDataSources(
     teamId: string,

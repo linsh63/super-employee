@@ -10,6 +10,7 @@ export interface UserProfile {
   roleType: RoleType;
   accessibleProjectIds: string[];
   ownedProjectIds: string[];
+  accessRevision?: number;
 }
 
 export interface AuthSession {
@@ -20,6 +21,7 @@ export interface AuthSession {
 export interface ProjectSpace {
   id: string;
   name: string;
+  role?: 'owner' | 'member';
   code: string;
   isGeneral?: boolean;
   description: string;
@@ -363,6 +365,8 @@ export interface TeamProject {
   description?: string;
   /** 1 对 1 主权限群 ID（必填，决定项目成员可见范围，单个项目严格绑定一个主群） */
   boundGroupIds: string[];
+  primaryGroupState?: { status: 'active' | 'bot_removed' | 'disbanded' | 'unavailable'; reason: string | null };
+  sourceStates?: Record<string, { status: 'active' | 'bot_removed' | 'disbanded' | 'unavailable'; reason: string | null }>;
   /** 可选多源数据来源（群聊 / 文档 / 会议，待与 Bot 及后端外部接入联调） */
   dataSources?: ProjectDataSource[];
   createdAt: string;
@@ -393,6 +397,8 @@ export interface SpaceTagGroups {
 export interface SpaceItem {
   id: string;
   sourceIds?: string[];
+  archiveId?: string;
+  archiveMessages?: Array<{ id: string; author: string; sentAt: string; text: string; sourceIds: string[] }>;
   editable?: boolean;
   assignable?: boolean;
   /** 所属团队 ID */
@@ -411,6 +417,7 @@ export interface SpaceItem {
   authorName: string;
   speakerNames?: Record<string, string>;
   originScopeTag?: string;
+  originScopeTags?: string[];
   messageHeader?: { author: string; sentAt: string };
   authorAvatarText: string;
   authorAvatarColor: 'primary' | 'secondary' | 'success' | 'info' | 'discovery' | 'danger';

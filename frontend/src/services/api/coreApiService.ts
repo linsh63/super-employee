@@ -23,9 +23,10 @@ function projectCreateBody({ name, description, boundGroupIds, dataSources, newE
 }
 
 async function currentUser(): Promise<UserProfile> {
-  const [actor, projects] = await Promise.all([
+  const [actor, projects, authority] = await Promise.all([
     apiRequest<{ id: string; email: string; displayName?: string }>('/auth/me'),
     apiRequest<Array<{ id: string; role: string }>>('/projects'),
+    apiRequest<{ revision: number }>('/auth/access-revision'),
   ]);
   const name = actor.displayName || actor.email.split('@')[0];
   const owned = projects.filter((project) => project.role === 'owner');
@@ -34,6 +35,7 @@ async function currentUser(): Promise<UserProfile> {
     roleType: owned.length ? 'project_owner' : projects.length ? 'project_member' : 'new_hire',
     accessibleProjectIds: projects.map((project) => project.id),
     ownedProjectIds: owned.map((project) => project.id),
+    accessRevision: authority.revision,
   };
 }
 
@@ -52,6 +54,9 @@ async function waitForIndexedItem(path: string): Promise<SpaceItem> {
  */
 export const coreApiService: ICoreServices = {
   auth: {
+    async accessRevision() {
+      return (await apiRequest<{ revision: number }>('/auth/access-revision')).revision;
+    },
     async listDemoUsers() {
       return [];
     },
@@ -189,12 +194,14 @@ export const coreApiService: ICoreServices = {
         },
       );
     },
-    async updateProjectGroups(teamId, projectId, boundGroupIds, newExternalGroups) {
+    async updateProjectGroups(teamId, projectId, boundGroupIds, newExternalGroups, expectedBoundGroupId) {
       await apiRequest(
         `/teams/${encodeURIComponent(teamId)}/projects/${encodeURIComponent(projectId)}/groups`,
         {
           method: 'PUT',
-          body: JSON.stringify({ bound_group_ids: boundGroupIds, new_external_groups: newExternalGroups ?? [] }),
+          body: JSON.stringify({ bound_group_ids: boundGroupIds, new_external_groups: newExternalGroups ?? [],
+            ...(expectedBoundGroupId ? { expected_bound_group_id: expectedBoundGroupId } : {}),
+          }),
         },
       );
     },
@@ -250,7 +257,7 @@ export const coreApiService: ICoreServices = {
       return apiRequest<SpaceItem[]>(`/space/items?team_id=${encodeURIComponent(teamId)}`);
     },
     async getItem(itemId: string) {
-      return apiRequest<SpaceItem>(`/space/items/${encodeURIComponent(itemId)}`, { cache: 'no-store' });
+      return apiRequest<SpaceItem>(`/space/items/${encodeURIComponent(itemId)}?group_view=true`, { cache: 'no-store' });
     },
     async revision(teamId) {
       const result = await apiRequest<{ revision: number }>(`/space/revision?team_id=${encodeURIComponent(teamId)}`);

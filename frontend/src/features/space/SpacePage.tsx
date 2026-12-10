@@ -493,8 +493,12 @@ export function SpacePage() {
     let cleanupHighlight: (() => void) | undefined;
     const raf = window.requestAnimationFrame(() => {
       if (readonlyContentRef.current) {
+        const message = activeItem.archiveMessages?.find((item) => item.id === locateTarget?.itemId
+          || item.sourceIds.includes(locateTarget?.itemId ?? ''));
+        const target = message ? Array.from(readonlyContentRef.current.querySelectorAll<HTMLElement>('[data-message-id]'))
+          .find((element) => element.dataset.messageId === message.id) : undefined;
         cleanupHighlight = locateAndHighlightReadonlyText(
-          readonlyContentRef.current,
+          target ?? readonlyContentRef.current,
           withSpeakerNames(activeLocateSnippet, activeItem.speakerNames),
           clearLocateTarget,
         );
@@ -550,6 +554,8 @@ export function SpacePage() {
     [items, pickerModal],
   );
   const originScopeTag = pickerModal?.mode === 'project' ? pickerItem?.originScopeTag : undefined;
+  const originScopeTags = pickerModal?.mode === 'project'
+    ? pickerItem?.originScopeTags ?? (originScopeTag ? [originScopeTag] : []) : [];
 
   /** 可选 Project 列表：队长/管理员可选部门内全部项目，普通成员仅包含其参与的项目 */
   const selectableProjects = useMemo(() => {
@@ -678,7 +684,7 @@ export function SpacePage() {
   };
 
   const togglePickerOption = (name: string) => {
-    if (name === originScopeTag) {
+    if (originScopeTags.includes(name)) {
       window.clearTimeout(originScopeNoticeTimer.current);
       setOriginScopeNotice(`「${name}」是原始项目，不能取消。`);
       originScopeNoticeTimer.current = window.setTimeout(() => setOriginScopeNotice(null), 3000);
@@ -705,7 +711,7 @@ export function SpacePage() {
     setPickerModal(null);
     setPickerSearch('');
     if (mode === 'project') {
-      if (originScopeTag && !finalList.includes(originScopeTag)) finalList.push(originScopeTag);
+      for (const origin of originScopeTags) if (!finalList.includes(origin)) finalList.push(origin);
       void updateItemTags(itemId, { tags: finalList });
     } else {
       void updateItemTags(itemId, { personalTags: finalList });
@@ -1258,7 +1264,8 @@ export function SpacePage() {
                               )}
                               <span>{proj}</span>
                             </button>
-                            {activeItem.assignable !== false && proj !== activeItem.originScopeTag && (
+                            {activeItem.assignable !== false && proj !== activeItem.originScopeTag
+                              && !activeItem.originScopeTags?.includes(proj) && (
                               <button
                                 type="button"
                                 aria-label={`移除可见范围 ${proj}`}
@@ -1362,6 +1369,20 @@ export function SpacePage() {
                     ref={readonlyContentRef}
                     className="text-[15px] leading-[1.8] text-primary"
                   >
+                    {activeItem.archiveMessages ? (
+                      <div className="space-y-6">
+                        {activeItem.archiveMessages.map((message) => (
+                          <div key={message.id} data-message-id={message.id}>
+                            <div className="mb-1 text-[13px] text-secondary">
+                              <time dateTime={message.sentAt}>{message.sentAt.slice(0, 19).replace('T', ' ')}</time>
+                              {' · '}
+                              <span className="font-medium">{message.author}</span>
+                            </div>
+                            <Markdown>{message.text}</Markdown>
+                          </div>
+                        ))}
+                      </div>
+                    ) : <>
                     {activeItem.messageHeader && (
                       <div className="mb-1 text-[13px] text-secondary">
                         <time dateTime={activeItem.messageHeader.sentAt}>
@@ -1372,6 +1393,7 @@ export function SpacePage() {
                       </div>
                     )}
                     <Markdown>{withSpeakerNames(activeItem.content, activeItem.speakerNames)}</Markdown>
+                    </>}
                   </div>
                 )}
               </div>

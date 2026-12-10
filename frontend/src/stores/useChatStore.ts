@@ -10,7 +10,7 @@ interface ChatState {
   historyStatus: 'idle' | 'loading' | 'ready' | 'error';
   sessions: AiSession[];
   activeSessionId: string | null;
-  loadSessions: (userId: string, teamId?: string) => Promise<void>;
+  loadSessions: (userId: string, teamId?: string, options?: { force?: boolean }) => Promise<void>;
   selectSession: (sessionId: string | null) => void;
   startNewChat: () => void;
   renameSession: (sessionId: string, nextTitle: string) => Promise<void>;
@@ -32,13 +32,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
   sessions: [],
   activeSessionId: null,
 
-  async loadSessions(userId, teamId) {
+  async loadSessions(userId, teamId, options) {
     const scope = services.mode === 'api' ? teamId ?? null : null;
     const state = get();
-    if (state.loadedForUserId === userId && state.loadedForTeamId === scope &&
+    const sameScope = state.loadedForUserId === userId && state.loadedForTeamId === scope;
+    if (!options?.force && sameScope &&
       (state.historyStatus === 'loading' || state.historyStatus === 'ready')) return;
     const sequence = ++loadSequence;
-    set({ sessions: [], activeSessionId: null, loadedForUserId: userId, loadedForTeamId: scope, historyStatus: 'loading' });
+    const selection = options?.force && sameScope ? state.activeSessionId : null;
+    // Revoked answers must disappear before the network request, including on failure.
+    set({ sessions: [], activeSessionId: selection, loadedForUserId: userId, loadedForTeamId: scope, historyStatus: 'loading' });
     if (services.mode === 'api' && !scope) {
       set({ historyStatus: 'ready' });
       return;
@@ -57,7 +60,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       return {
         historyStatus: 'ready',
         sessions: [...state.sessions, ...list.filter((row) => !liveIds.has(row.id))],
-        activeSessionId: state.sessions.length ? state.activeSessionId : list[0]?.id ?? null,
+        activeSessionId: state.sessions.length ? state.activeSessionId
+          : selection && list.some((row) => row.id === selection) ? selection : list[0]?.id ?? null,
       };
     });
   },

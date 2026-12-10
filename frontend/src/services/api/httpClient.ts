@@ -27,7 +27,7 @@ export interface ApiRequestOptions extends Omit<RequestInit, 'headers'> {
 }
 
 export class ApiError extends Error {
-  constructor(public readonly status: number, path: string) {
+  constructor(public readonly status: number, path: string, public readonly code?: string) {
     super(`API 请求失败 (${status}): ${path}`);
   }
 }
@@ -52,7 +52,15 @@ export async function apiResponse(path: string, options: ApiRequestOptions = {})
   });
 
   if (!response.ok) {
-    throw new ApiError(response.status, path);
+    let code: string | undefined;
+    try {
+      const body: unknown = await response.json();
+      if (body && typeof body === 'object' && 'code' in body && typeof body.code === 'string'
+        && /^[a-z][a-z0-9_]{0,100}$/.test(body.code)) code = body.code;
+    } catch {
+      // A proxy may return HTML or plain text; keep its body out of the UI.
+    }
+    throw new ApiError(response.status, path, code);
   }
   return response;
 }

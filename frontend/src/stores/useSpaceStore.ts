@@ -9,7 +9,8 @@ export const GENERAL_SCOPE_TAG = '通用';
 export const GENERAL_PROJECT_FILTER = GENERAL_SCOPE_TAG;
 
 export function resolveSpaceItem(items: SpaceItem[], id: string) {
-  return items.find((item) => item.id === id || item.sourceIds?.includes(id));
+  return items.find((item) => item.id === id || item.sourceIds?.includes(id)
+    || item.archiveMessages?.some((message) => message.id === id));
 }
 
 let loadSequence = 0;

@@ -285,11 +285,14 @@ export const useTeamStore = create<TeamState>((set, get) => ({
   },
 
   async updateProjectGroups(teamId, projectId, boundGroupIds, newExternalGroups = []) {
+    const expectedGroup = get().teams.find((team) => team.id === teamId)
+      ?.projects.find((project) => project.id === projectId)?.boundGroupIds[0];
     await services.core.team.updateProjectGroups(
       teamId,
       projectId,
       boundGroupIds,
       newExternalGroups,
+      expectedGroup,
     );
     const userId = get().loadedForUserId;
     if (services.mode === 'api' && userId) {

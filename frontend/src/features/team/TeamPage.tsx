@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ApiError } from '@/services/api/httpClient';
 import { Avatar } from '@openai/apps-sdk-ui/components/Avatar';
 import { Button } from '@openai/apps-sdk-ui/components/Button';
 import {
@@ -177,6 +178,10 @@ function formatPlatformTag(platform: ExternalGroupPlatform, fallback: string): s
 
 function projectCreationReason(error: string | null): string {
   switch (error) {
+    case 'group_binding_changed': return '项目主群已更新，请刷新后重新选择。';
+    case 'feishu_connection_changed': return '飞书连接已变更，请核对当前企业连接后重试。';
+    case 'feishu_not_connected': return '请先连接当前团队的飞书应用，再更换主群。';
+    case 'feishu_group_disbanded': return '该群已解散，请选择新的项目主群。';
     case 'group_already_bound': return '所选主群已关联其他项目，请更换群聊。';
     case 'feishu_source_requires_separate_group': return '已有专属项目群不能作为额外来源，请更换来源群。';
     case 'feishu_group_not_verified': return '无法核验群成员，请确认你与 SuperEmployee 都在该群。';
@@ -189,6 +194,14 @@ function projectCreationReason(error: string | null): string {
     case 'feishu_group_lookup_failed': return '飞书接口暂时不可用，请稍后重试。';
     default: return '请检查群聊关联后重试。';
   }
+}
+
+function groupConnectionLabel(status?: string, primary = false): string {
+  const paused = primary ? '项目资料访问已暂停' : '已暂停该来源同步';
+  if (status === 'bot_removed') return `机器人已被移出，${paused}`;
+  if (status === 'disbanded') return `群已解散，${paused}`;
+  if (status === 'unavailable') return `来源授权不可用，${paused}`;
+  return '';
 }
 
 function TeamListSearch({ label, searchLabel, query, onChange }: {
@@ -1838,16 +1851,17 @@ export function TeamPage() {
                           >
                             <DataSourceIcon kind={source.kind} className="size-[14px]" />
                           </div>
-                          <div className="flex min-w-0 items-center gap-2">
-                            <span className="truncate text-[14px] text-primary">
-                              {source.name}
-                            </span>
-                            <span
-                              style={{ backgroundColor: 'var(--se-row-active)' }}
-                              className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-secondary"
-                            >
-                              {source.providerLabel}
-                            </span>
+                          <div className="min-w-0">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className="truncate text-[14px] text-primary">{source.name}</span>
+                              <span style={{ backgroundColor: 'var(--se-row-active)' }}
+                                className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-secondary">{source.providerLabel}</span>
+                            </div>
+                            {groupConnectionLabel(selectedProject.sourceStates?.[source.id]?.status) && (
+                              <div role="status" className="mt-0.5 text-[11px] text-tertiary">
+                                {groupConnectionLabel(selectedProject.sourceStates?.[source.id]?.status)}
+                              </div>
+                            )}
                           </div>
                         </div>
 
@@ -2030,9 +2044,14 @@ export function TeamPage() {
                       <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
                         {selectedPrimaryGroup ? (
                           <div className="flex min-w-0 items-center gap-2">
-                            <span className="truncate text-[13.5px] text-primary">
-                              {selectedPrimaryGroup.groupName}
-                            </span>
+                            <div className="min-w-0">
+                              <div className="truncate text-[13.5px] text-primary">{selectedPrimaryGroup.groupName}</div>
+                              {groupConnectionLabel(selectedProject.primaryGroupState?.status) && (
+                                <div role="status" className="mt-0.5 text-[11px] text-tertiary">
+                                  {groupConnectionLabel(selectedProject.primaryGroupState?.status, true)}
+                                </div>
+                              )}
+                            </div>
                             <span
                               style={{ backgroundColor: 'var(--se-row-active)' }}
                               className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-secondary"
@@ -2860,7 +2879,9 @@ export function TeamPage() {
                                 }
                                 setSelectingGroup(true);
                                 void handleSelectConnectedGroup(g)
-                                  .catch(() => setConnectorError('群聊关联失败，请确认 Bot 已入群且该群未被占用。'))
+                                  .catch((error) => setConnectorError(error instanceof ApiError && error.code
+                                    ? projectCreationReason(error.code)
+                                    : '群聊关联失败，请确认 Bot 已入群且该群未被占用。'))
                                   .finally(() => setSelectingGroup(false));
                               }}
                               style={{
