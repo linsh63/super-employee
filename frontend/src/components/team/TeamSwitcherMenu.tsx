@@ -13,6 +13,7 @@ import { Input } from '@openai/apps-sdk-ui/components/Input';
 import { Menu } from '@openai/apps-sdk-ui/components/Menu';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { getMemberRole, useTeamStore } from '@/stores/useTeamStore';
+import { useCrudAction } from '@/hooks/useCrudAction';
 
 export interface TeamSwitcherActions {
   openCreateTeam: () => void;
@@ -55,6 +56,7 @@ export function TeamSwitcherMenu({ onSelectTeam, actionsRef, showTrigger = true 
 
   const [renameTeamOpen, setRenameTeamOpen] = useState(false);
   const [renameTeamDraft, setRenameTeamDraft] = useState('');
+  const renameAction=useCrudAction(`${currentUser?.id}:${activeTeamId}:${renameTeamOpen}`);
 
   const createTeamInputRef = useRef<HTMLInputElement>(null);
   const joinCodeInputRef = useRef<HTMLInputElement>(null);
@@ -158,9 +160,8 @@ export function TeamSwitcherMenu({ onSelectTeam, actionsRef, showTrigger = true 
     if (!activeTeam) return;
     const trimmed = renameTeamDraft.trim();
     if (trimmed && trimmed !== activeTeam.name) {
-      await renameTeam(activeTeam.id, trimmed);
-    }
-    setRenameTeamOpen(false);
+      await renameAction.run(() => renameTeam(activeTeam.id, trimmed),() => setRenameTeamOpen(false));
+    } else setRenameTeamOpen(false);
   };
 
   return (
@@ -452,6 +453,7 @@ export function TeamSwitcherMenu({ onSelectTeam, actionsRef, showTrigger = true 
                 size="lg"
                 placeholder="输入团队名称"
               />
+              {renameAction.error && <p role="alert" className="mt-2 text-[12px] text-danger">{renameAction.error}</p>}
             </div>
 
             <div className="mt-5 flex justify-end gap-2">
@@ -470,6 +472,7 @@ export function TeamSwitcherMenu({ onSelectTeam, actionsRef, showTrigger = true 
                 size="sm"
                 pill={false}
                 onClick={() => void handleSubmitRenameTeam()}
+                disabled={renameAction.busy}
               >
                 Save
               </Button>

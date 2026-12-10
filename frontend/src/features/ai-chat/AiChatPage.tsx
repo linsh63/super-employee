@@ -30,6 +30,7 @@ import { AnswerProgress } from '@/features/ai-chat/AnswerProgress';
 import { services } from '@/services/registry';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useChatStore } from '@/stores/useChatStore';
+import { useCrudAction } from '@/hooks/useCrudAction';
 import { useLayoutStore } from '@/stores/useLayoutStore';
 import { useSpaceStore } from '@/stores/useSpaceStore';
 import { useTeamStore } from '@/stores/useTeamStore';
@@ -91,6 +92,7 @@ export function AiChatPage() {
     null,
   );
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+  const chatAction = useCrudAction(`${currentUser?.id}:${deletingSession?.id}:${renamingSessionId}`);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -259,10 +261,9 @@ export function AiChatPage() {
     if (!renamingSessionId) return;
     const id = renamingSessionId;
     const next = renameDraft.trim();
-    setRenamingSessionId(null);
     if (next) {
-      void renameSession(id, next);
-    }
+      void chatAction.run(() => renameSession(id, next),() => setRenamingSessionId(null));
+    } else setRenamingSessionId(null);
   };
 
   const startSidebarResize = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -414,6 +415,7 @@ export function AiChatPage() {
                     }}
                     className="w-full bg-transparent text-[14px] text-primary outline-none"
                   />
+                  {chatAction.error && <span role="alert" title={chatAction.error} className="ml-2 shrink-0 text-[11px] text-danger">重命名失败</span>}
                 </div>
               );
             }
@@ -1036,6 +1038,7 @@ export function AiChatPage() {
               确定永久删除 <span className="text-primary">{deletingSession.title}</span> 吗？此操作无法撤销。
             </p>
 
+            <p role="alert" className="mt-3 min-h-[18px] text-[12px] text-danger">{chatAction.error ?? ''}</p>
             <div className="mt-5 flex items-center justify-end gap-2">
               <Button
                 variant="soft"
@@ -1052,10 +1055,10 @@ export function AiChatPage() {
                 color="danger"
                 size="md"
                 pill={false}
+                disabled={chatAction.busy}
                 onClick={() => {
                   const targetId = deletingSession.id;
-                  setDeletingSession(null);
-                  void deleteSession(targetId);
+                  void chatAction.run(() => deleteSession(targetId),() => setDeletingSession(null));
                 }}
                 className="rounded-lg"
               >

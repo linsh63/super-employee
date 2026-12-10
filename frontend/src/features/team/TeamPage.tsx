@@ -32,6 +32,9 @@ import { useAuthStore } from '@/stores/useAuthStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
 import { useSpaceStore } from '@/stores/useSpaceStore';
 import { services } from '@/services/registry';
+import { useMeetingSourceSync } from '@/hooks/useMeetingSourceSync';
+import { useCrudAction } from '@/hooks/useCrudAction';
+import { meetingSourceLabel } from './meetingSourceState';
 import type { FeishuCalendarDirectory, ITeamService, ProjectCreationRequest } from '@/services/contracts/core';
 import {
   getMemberRole,
@@ -637,6 +640,14 @@ export function TeamPage() {
     return null;
   }, [activeTeam, activeRightView]);
 
+  useMeetingSourceSync(currentUser?.id, activeTeam?.id, selectedProject?.id,
+    activeRightView?.kind === 'project_data_sources'
+      && selectedProject?.dataSources?.some(source => source.kind === 'meeting'));
+  const removalAction = useCrudAction(`${currentUser?.id}:${activeTeam?.id}:${removingMember?.userId}:${deletingProject?.id}`);
+  const memberAction = useCrudAction(`${currentUser?.id}:${activeTeam?.id}:${selectedMember?.userId}`);
+  const editAction = useCrudAction(`${currentUser?.id}:${activeTeam?.id}:${editingProject?.id}`);
+  const sourceAction = useCrudAction(`${currentUser?.id}:${activeTeam?.id}:${selectedProject?.id}`);
+
   const sidebarDocked = !isNarrow && desktopSidebarOpen;
   const showOverlayDrawer = isNarrow && mobileDrawerOpen;
 
@@ -916,26 +927,21 @@ export function TeamPage() {
   };
 
   const handleSubmitEditProject = async () => {
-    if (!activeTeam || !editingProject) return;
+    if (!activeTeam || !editingProject || editAction.busy) return;
     if (!editProjectName.trim()) {
       setEditProjectError('请输入项目名称');
       return;
     }
-    try {
-      await updateProject(activeTeam.id, editingProject.id, {
+    await editAction.run(() => updateProject(activeTeam.id, editingProject.id, {
         name: editProjectName.trim(),
-        description: editProjectDesc.trim() || undefined,
-      });
-      setEditingProject(null);
-    } catch (err) {
-      setEditProjectError(err instanceof Error ? err.message : '保存失败');
-    }
+        description: editProjectDesc.trim(),
+      }),() => setEditingProject(null));
   };
 
   const handleRemoveProjectDataSource = async (sourceId: string) => {
     if (!activeTeam || !selectedProject) return;
     const nextSources = (selectedProject.dataSources ?? []).filter((s) => s.id !== sourceId);
-    await updateProjectDataSources(activeTeam.id, selectedProject.id, nextSources);
+    await sourceAction.run(() => updateProjectDataSources(activeTeam.id, selectedProject.id, nextSources));
   };
 
   const handleOpenProjectSpace = async () => {
@@ -1340,7 +1346,7 @@ export function TeamPage() {
           /* ===================== 成员信息页（居中头像 + 极简明细） ===================== */
           (() => {
             const canManageMember =
-              isAdmin &&
+              currentRole === 'owner' &&
               selectedMember.role !== 'owner' &&
               selectedMember.userId !== currentUser?.id;
 
@@ -1365,7 +1371,7 @@ export function TeamPage() {
                   {selectedMember.role === 'member' ? (
                     <Menu.Item
                       onSelect={() =>
-                        void updateMemberRole(activeTeam.id, selectedMember.userId, 'admin')
+                        void memberAction.run(() => updateMemberRole(activeTeam.id, selectedMember.userId, 'admin'))
                       }
                     >
                       <div className="flex items-center gap-2 text-[13px]">
@@ -1376,7 +1382,7 @@ export function TeamPage() {
                   ) : (
                     <Menu.Item
                       onSelect={() =>
-                        void updateMemberRole(activeTeam.id, selectedMember.userId, 'member')
+                        void memberAction.run(() => updateMemberRole(activeTeam.id, selectedMember.userId, 'member'))
                       }
                     >
                       <div className="flex items-center gap-2 text-[13px]">
@@ -1401,6 +1407,7 @@ export function TeamPage() {
                   canGoBack ? 'pt-10' : 'pt-14'
                 }`}
               >
+                {memberAction.error && <p role="alert" className="mb-3 text-center text-[12px] text-danger">{memberAction.error}</p>}
                 {!canGoBack && memberAdminMenu && (
                   <div className="absolute top-5 right-6 sm:right-10">{memberAdminMenu}</div>
                 )}
@@ -1821,6 +1828,7 @@ export function TeamPage() {
 
             <div className="flex-1 overflow-y-auto">
               <div className="mx-auto w-full max-w-[540px] px-6 py-6 sm:px-10">
+                {sourceAction.error && <p role="alert" className="mb-3 text-[12px] text-danger">{sourceAction.error}</p>}
                 {selectedSourcesPending && (
                   <p role="status" className="mb-3 text-[12.5px] text-tertiary">正在核验新添加的飞书来源…</p>
                 )}
@@ -1853,13 +1861,18 @@ export function TeamPage() {
                           </div>
                           <div className="min-w-0">
                             <div className="flex min-w-0 items-center gap-2">
-                              <span className="truncate text-[14px] text-primary">{source.name}</span>
+                              <span className="truncate text-[14px] text-primary">{selectedProject.meetingSourceStates?.[source.id]?.title || source.name}</span>
                               <span style={{ backgroundColor: 'var(--se-row-active)' }}
                                 className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-secondary">{source.providerLabel}</span>
                             </div>
                             {groupConnectionLabel(selectedProject.sourceStates?.[source.id]?.status) && (
                               <div role="status" className="mt-0.5 text-[11px] text-tertiary">
                                 {groupConnectionLabel(selectedProject.sourceStates?.[source.id]?.status)}
+                              </div>
+                            )}
+                            {source.kind === 'meeting' && meetingSourceLabel(selectedProject.meetingSourceStates?.[source.id]) && (
+                              <div role="status" className={`mt-0.5 text-[11px] ${selectedProject.meetingSourceStates?.[source.id]?.status === 'failed' ? 'text-danger' : 'text-tertiary'}`}>
+                                {meetingSourceLabel(selectedProject.meetingSourceStates?.[source.id])}
                               </div>
                             )}
                           </div>
@@ -1869,6 +1882,7 @@ export function TeamPage() {
                           <button
                             type="button"
                             aria-label={`移除来源 ${source.name}`}
+                            disabled={sourceAction.busy}
                             title="移除来源"
                             onClick={() => void handleRemoveProjectDataSource(source.id)}
                             className="flex size-7 shrink-0 items-center justify-center rounded-md text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
@@ -2214,6 +2228,7 @@ export function TeamPage() {
               <span className="font-medium text-primary">{activeTeam.name}</span>。
             </p>
 
+            <p role="alert" className="mt-3 min-h-[18px] text-[12px] text-danger">{removalAction.error ?? ''}</p>
             <div className="mt-5 flex justify-end gap-2">
               <Button
                 variant="soft"
@@ -2221,6 +2236,7 @@ export function TeamPage() {
                 size="sm"
                 pill={false}
                 onClick={() => setRemovingMember(null)}
+                disabled={removalAction.busy}
               >
                 Cancel
               </Button>
@@ -2229,10 +2245,10 @@ export function TeamPage() {
                 color="danger"
                 size="sm"
                 pill={false}
+                disabled={removalAction.busy}
                 onClick={() => {
                   const targetUserId = removingMember.userId;
-                  setRemovingMember(null);
-                  void removeMember(activeTeam.id, targetUserId);
+                  void removalAction.run(() => removeMember(activeTeam.id, targetUserId),() => setRemovingMember(null));
                 }}
               >
                 Remove
@@ -2317,7 +2333,7 @@ export function TeamPage() {
                 />
               </div>
 
-              {editProjectError && <p className="text-[12px] text-danger">{editProjectError}</p>}
+              {(editProjectError || editAction.error) && <p role="alert" className="text-[12px] text-danger">{editProjectError || editAction.error}</p>}
             </div>
 
             <div className="mt-5 flex justify-end gap-2">
@@ -2327,6 +2343,7 @@ export function TeamPage() {
                 size="sm"
                 pill={false}
                 onClick={() => setEditingProject(null)}
+                disabled={editAction.busy}
               >
                 Cancel
               </Button>
@@ -2336,6 +2353,7 @@ export function TeamPage() {
                 size="sm"
                 pill={false}
                 onClick={() => void handleSubmitEditProject()}
+                disabled={editAction.busy}
               >
                 Save
               </Button>
@@ -2378,9 +2396,10 @@ export function TeamPage() {
 
             <p className="mt-2 text-[13.5px] leading-[1.6] text-secondary">
               将删除项目 <span className="font-medium text-primary">{deletingProject.name}</span>
-              ，对应资料的项目范围标签也会同步移除。
+              ，停止该项目的访问和后台任务；资料与历史记录会保留。
             </p>
 
+            <p role="alert" className="mt-3 min-h-[18px] text-[12px] text-danger">{removalAction.error ?? ''}</p>
             <div className="mt-5 flex justify-end gap-2">
               <Button
                 variant="soft"
@@ -2388,6 +2407,7 @@ export function TeamPage() {
                 size="sm"
                 pill={false}
                 onClick={() => setDeletingProject(null)}
+                disabled={removalAction.busy}
               >
                 Cancel
               </Button>
@@ -2396,10 +2416,10 @@ export function TeamPage() {
                 color="danger"
                 size="sm"
                 pill={false}
+                disabled={removalAction.busy}
                 onClick={() => {
                   const targetProjectId = deletingProject.id;
-                  setDeletingProject(null);
-                  void deleteProject(activeTeam.id, targetProjectId);
+                  void removalAction.run(() => deleteProject(activeTeam.id, targetProjectId),() => setDeletingProject(null));
                 }}
               >
                 Delete

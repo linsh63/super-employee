@@ -7,76 +7,86 @@ import { clearSpaceSession, useSpaceStore } from '@/stores/useSpaceStore';
 import { useTeamStore } from '@/stores/useTeamStore';
 import type { UserProfile } from '@/types/domain';
 
-/** Revalidate browser caches when external membership changes on the shared server. */
+/** Directory edits, content updates and revoked access require different cache actions. */
 export function usePermissionSync(user: UserProfile | null) {
   useEffect(() => {
     if (services.mode !== 'api' || !user) return;
     const userId = user.id;
-    let roles = new Map(user.accessibleProjectIds.map((id) => [id, user.ownedProjectIds.includes(id) ? 'owner' : 'member']));
-    let accessRevision = user.accessRevision;
-    let stopped = false;
-    let busy = false;
-
+    let roles = new Map(user.accessibleProjectIds.map(id => [id,user.ownedProjectIds.includes(id) ? 'owner' : 'member']));
+    let accessRevision = user.accessRevision, teamRevision = user.teamRevision, contentRevision = user.contentRevision;
+    let stopped = false, busy = false;
     const refresh = async () => {
       if (stopped || busy || document.hidden) return;
       busy = true;
       try {
-        const [projects, revision] = await Promise.all([
-          services.core.workspace.listProjects(userId), services.core.auth.accessRevision?.(),
-        ]);
-        if (stopped || useAuthStore.getState().currentUser?.id !== userId) return;
-        const next = new Map(projects.map((project) => [project.id, project.role ?? 'member']));
-        const sourceChanged = revision !== undefined && accessRevision !== undefined && revision !== accessRevision;
-        const changed = sourceChanged || roles.size !== next.size || [...roles].some(([id, role]) => next.get(id) !== role);
-        if (!changed) { accessRevision = revision; return; }
-        const revoked = sourceChanged || [...roles].some(([id, role]) => !next.has(id) || (role === 'owner' && next.get(id) !== 'owner'));
+        const authority = services.core.auth.workspaceRevisions
+          ? services.core.auth.workspaceRevisions()
+          : Promise.resolve(services.core.auth.accessRevision?.()).then(access => ({access,team:undefined,content:undefined}));
+        const [projects,revisions] = await Promise.all([services.core.workspace.listProjects(userId),authority]);
+        const currentUser = () => !stopped && useAuthStore.getState().currentUser?.id === userId;
+        if (!currentUser()) return;
+        const next = new Map(projects.map(project => [project.id,project.role ?? 'member']));
+        const sourceChanged = revisions.access !== undefined && accessRevision !== undefined && revisions.access !== accessRevision;
+        const rolesChanged = roles.size !== next.size || [...roles].some(([id,role]) => next.get(id) !== role);
+        const directoryChanged = revisions.team !== undefined && revisions.team !== teamRevision;
+        const contentChanged = revisions.content !== undefined && revisions.content !== contentRevision;
+        if (!sourceChanged && !rolesChanged && !directoryChanged && !contentChanged) {
+          accessRevision = revisions.access;
+          return;
+        }
+        const revoked = sourceChanged || [...roles].some(([id,role]) => !next.has(id) || (role === 'owner' && next.get(id) !== 'owner'));
         const previousTeam = useTeamStore.getState().activeTeamId;
-        const loadedChat = useChatStore.getState();
-        const selection = loadedChat.activeSessionId;
         if (revoked) {
+          const space = useSpaceStore.getState();
+          const target = {activeItemId:space.activeItemId,locateTarget:space.locateTarget,selectedProject:space.selectedProject,selectedTag:space.selectedTag};
+          const selection = useChatStore.getState().activeSessionId;
           clearSpaceSession();
-          // Keep only the selection ID, never a cached answer or an in-flight placeholder.
+          useSpaceStore.setState(target);
           clearChatSession();
-          useChatStore.setState({ activeSessionId: selection, loadedForUserId: userId, loadedForTeamId: previousTeam });
+          useChatStore.setState({activeSessionId:selection,loadedForUserId:userId,loadedForTeamId:previousTeam});
+        }
+        if (rolesChanged || sourceChanged || directoryChanged) await useTeamStore.getState().loadTeams(userId);
+        if (!currentUser()) return;
+        const teamId = useTeamStore.getState().activeTeamId;
+        if (teamId && revoked) {
+          await Promise.all([
+            useSpaceStore.getState().loadSpace(userId,teamId),
+            useChatStore.getState().loadSessions(userId,teamId,{force:true}),
+          ]);
+          if (useChatStore.getState().historyStatus === 'error') throw new Error('Chat permission refresh needs retry');
+        } else if (teamId && contentChanged) {
+          const chat = useChatStore.getState();
+          const pending = chat.sessions?.some(session => session.messages.some(message => message.isPending));
+          if (chat.loadedForUserId === userId && chat.loadedForTeamId === teamId && !pending) {
+            await chat.loadSessions(userId,teamId,{force:true,preserveVisible:true});
+            if (useChatStore.getState().historyStatus === 'error') throw new Error('Chat content refresh needs retry');
+          }
+        }
+        if (!currentUser()) return;
+        roles = next; accessRevision = revisions.access; teamRevision = revisions.team;
+        if (!useChatStore.getState().sessions?.some(session => session.messages.some(message => message.isPending))) {
+          contentRevision = revisions.content;
         }
         const current = useAuthStore.getState().currentUser;
-        if (current?.id === userId) useAuthStore.setState({ currentUser: {
-          ...current, accessibleProjectIds: projects.map((project) => project.id),
-          ownedProjectIds: projects.filter((project) => project.role === 'owner').map((project) => project.id),
-          accessRevision: revision,
-        } });
-        await useTeamStore.getState().loadTeams(userId);
-        if (stopped || useAuthStore.getState().currentUser?.id !== userId) return;
-        const teamId = useTeamStore.getState().activeTeamId;
-        if (teamId && revoked) await Promise.all([
-          useSpaceStore.getState().loadSpace(userId, teamId),
-          useChatStore.getState().loadSessions(userId, teamId, { force: true }),
-        ]);
-        if (teamId && revoked && useChatStore.getState().historyStatus === 'error') {
-          throw new Error('Chat permission refresh needs retry');
-        }
-        roles = next;
-        accessRevision = revision;
+        if (current?.id === userId) useAuthStore.setState({currentUser:{...current,
+          accessibleProjectIds:projects.map(project => project.id),
+          ownedProjectIds:projects.filter(project => project.role === 'owner').map(project => project.id),
+          roleType:projects.some(project => project.role === 'owner') ? 'project_owner' : projects.length ? 'project_member' : 'new_hire',
+          accessRevision,teamRevision,contentRevision,
+        }});
       } catch (error) {
-        if (!stopped && useAuthStore.getState().currentUser?.id === userId
-          && error instanceof ApiError && error.status === 401) {
+        if (!stopped && useAuthStore.getState().currentUser?.id === userId && error instanceof ApiError && error.status === 401) {
           await useAuthStore.getState().logout();
-        } else if (!stopped) console.warn('Unable to refresh project permissions', error);
-      } finally {
-        busy = false;
-      }
+        } else if (!stopped) console.warn('Unable to refresh workspace state',error);
+      } finally { busy = false; }
     };
-
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 5000);
-    const onVisible = () => void refresh();
-    window.addEventListener('focus', onVisible);
-    document.addEventListener('visibilitychange', onVisible);
+    const timer = window.setInterval(() => void refresh(),5000);
+    const visible = () => void refresh();
+    window.addEventListener('focus',visible); document.addEventListener('visibilitychange',visible);
     return () => {
-      stopped = true;
-      window.clearInterval(timer);
-      window.removeEventListener('focus', onVisible);
-      document.removeEventListener('visibilitychange', onVisible);
+      stopped = true; window.clearInterval(timer);
+      window.removeEventListener('focus',visible); document.removeEventListener('visibilitychange',visible);
     };
-  }, [user?.id]);
+  },[user?.id]);
 }

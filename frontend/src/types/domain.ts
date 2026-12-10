@@ -11,6 +11,8 @@ export interface UserProfile {
   accessibleProjectIds: string[];
   ownedProjectIds: string[];
   accessRevision?: number;
+  teamRevision?: number;
+  contentRevision?: number;
 }
 
 export interface AuthSession {
@@ -246,7 +248,7 @@ export interface DocumentItem {
   lifecycleStatus: DocLifecycleStatus;
   version: string;
   visibilityLabel: string;
-  ingestState: 'ready' | 'processing';
+  ingestState: 'ready' | 'processing' | 'failed';
   lastRevisedByBotNote?: string;
   updatedAt: string;
 }
@@ -367,9 +369,17 @@ export interface TeamProject {
   boundGroupIds: string[];
   primaryGroupState?: { status: 'active' | 'bot_removed' | 'disbanded' | 'unavailable'; reason: string | null };
   sourceStates?: Record<string, { status: 'active' | 'bot_removed' | 'disbanded' | 'unavailable'; reason: string | null }>;
+  meetingSourceStates?: Record<string, MeetingSourceState>;
   /** 可选多源数据来源（群聊 / 文档 / 会议，待与 Bot 及后端外部接入联调） */
   dataSources?: ProjectDataSource[];
   createdAt: string;
+}
+
+export interface MeetingSourceState {
+  status: 'waiting' | 'joining' | 'recording' | 'processing' | 'indexing' | 'ready' | 'failed' | 'unavailable';
+  reason: string | null;
+  title?: string;
+  startsAt?: number;
 }
 
 export interface TeamWorkspace {
@@ -395,6 +405,7 @@ export interface SpaceTagGroups {
 }
 
 export interface SpaceItem {
+  revision?: number;
   id: string;
   sourceIds?: string[];
   archiveId?: string;
@@ -425,5 +436,5 @@ export interface SpaceItem {
   sizeLabel: string;
   updatedAt: string;
   updatedOrder: number;
-  ingestState: 'ready' | 'processing';
+  ingestState: 'ready' | 'processing' | 'failed';
 }

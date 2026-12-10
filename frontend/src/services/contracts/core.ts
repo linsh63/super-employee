@@ -24,6 +24,7 @@ import type {
  * 后续对接 Python FastAPI 后端时，仅替换此契约对应的 ApiService 实现即可，UI 组件零改动。
  */
 export interface IAuthService {
+  workspaceRevisions?(): Promise<{ access: number; team: number; content: number }>;
   accessRevision?(): Promise<number>;
   listDemoUsers(): Promise<UserProfile[]>;
   bootstrapSession(preferredRoleId?: string): Promise<AuthSession | null>;
@@ -103,6 +104,7 @@ export interface ITeamService {
     groups: Array<{ id: string; groupName: string; memberCount: number; isMultiProject: boolean }>;
   }>;
   listFeishuCalendarMeetings?(teamId: string): Promise<FeishuCalendarDirectory>;
+  meetingSourceStates?(teamId: string, projectId: string): Promise<NonNullable<TeamProject['meetingSourceStates']>>;
   queueProject?(teamId: string, input: ProjectCreateInput): Promise<ProjectCreationRequest>;
   queueProjectSources?(teamId: string, projectId: string, sources: ProjectDataSource[],
     newExternalGroups: NewExternalGroupInput[]): Promise<ProjectCreationRequest>;
@@ -142,6 +144,7 @@ export interface ITeamService {
     projectId: string,
     dataSources: ProjectDataSource[],
     newExternalGroups?: NewExternalGroupInput[],
+    expectedDataSources?: ProjectDataSource[],
   ): Promise<void>;
   deleteProject(teamId: string, projectId: string): Promise<void>;
 }
@@ -178,15 +181,16 @@ export interface ISpaceService {
     userId: string;
     title: string;
     content: string;
+    expectedRevision?: number;
   }): Promise<SpaceItem>;
-  renameItem(itemId: string, title: string): Promise<void>;
+  renameItem(itemId: string, title: string, expectedRevision?: number): Promise<void>;
   /**
    * 分别更新 Project 可见范围（tags）或个人标签（personalTags）。
    * 更新 tags 时由后端校验文档的协作权限和新增项目范围；personalTags 只影响当前成员。
    */
   updateItemTags(
     itemId: string,
-    payload: { tags?: string[]; personalTags?: string[] },
+    payload: { tags?: string[]; personalTags?: string[]; expectedRevision?: number },
   ): Promise<void>;
   deleteItem(itemId: string): Promise<void>;
 }

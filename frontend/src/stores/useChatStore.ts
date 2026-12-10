@@ -10,7 +10,7 @@ interface ChatState {
   historyStatus: 'idle' | 'loading' | 'ready' | 'error';
   sessions: AiSession[];
   activeSessionId: string | null;
-  loadSessions: (userId: string, teamId?: string, options?: { force?: boolean }) => Promise<void>;
+  loadSessions: (userId: string, teamId?: string, options?: { force?: boolean; preserveVisible?: boolean }) => Promise<void>;
   selectSession: (sessionId: string | null) => void;
   startNewChat: () => void;
   renameSession: (sessionId: string, nextTitle: string) => Promise<void>;
@@ -19,8 +19,10 @@ interface ChatState {
 }
 
 let loadSequence = 0;
+let chatEpoch = 0;
 
 export function clearChatSession() {
+  chatEpoch += 1;
   loadSequence += 1;
   useChatStore.setState(useChatStore.getInitialState());
 }
@@ -40,8 +42,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       (state.historyStatus === 'loading' || state.historyStatus === 'ready')) return;
     const sequence = ++loadSequence;
     const selection = options?.force && sameScope ? state.activeSessionId : null;
+    const background = Boolean(options?.preserveVisible && sameScope);
     // Revoked answers must disappear before the network request, including on failure.
-    set({ sessions: [], activeSessionId: selection, loadedForUserId: userId, loadedForTeamId: scope, historyStatus: 'loading' });
+    if (!background) set({ sessions: [], activeSessionId: selection, loadedForUserId: userId, loadedForTeamId: scope, historyStatus: 'loading' });
     if (services.mode === 'api' && !scope) {
       set({ historyStatus: 'ready' });
       return;
@@ -56,6 +59,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
     if (sequence !== loadSequence) return;
     set((state) => {
+      if (background) {
+        const pending = state.sessions.filter(row => row.messages.some(message => message.isPending));
+        const active = state.activeSessionId;
+        const next = [...pending,...list.filter(row => !pending.some(current => current.id === row.id))];
+        return {historyStatus:'ready',sessions:next,activeSessionId:next.some(row => row.id === active) ? active : next[0]?.id ?? null};
+      }
       const liveIds = new Set(state.sessions.map((row) => row.id));
       return {
         historyStatus: 'ready',
@@ -75,20 +84,27 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   async renameSession(sessionId, nextTitle) {
+    const epoch = chatEpoch;
     const title = nextTitle.trim();
     if (!title) return;
     const { loadedForTeamId, loadedForUserId } = get();
     await services.core.chat.renameSession(sessionId, title, loadedForTeamId ?? undefined);
-    if (get().loadedForTeamId !== loadedForTeamId || get().loadedForUserId !== loadedForUserId) return;
+    if (epoch !== chatEpoch || get().loadedForTeamId !== loadedForTeamId || get().loadedForUserId !== loadedForUserId) return;
+    loadSequence += 1;
+    const wasLoading = get().historyStatus === 'loading';
     set((state) => ({
       sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, title } : s)),
     }));
+    if (wasLoading && loadedForUserId) await get().loadSessions(loadedForUserId,loadedForTeamId ?? undefined,{force:true});
   },
 
   async deleteSession(sessionId) {
+    const epoch = chatEpoch;
     const { loadedForTeamId, loadedForUserId } = get();
     await services.core.chat.deleteSession(sessionId, loadedForTeamId ?? undefined);
-    if (get().loadedForTeamId !== loadedForTeamId || get().loadedForUserId !== loadedForUserId) return;
+    if (epoch !== chatEpoch || get().loadedForTeamId !== loadedForTeamId || get().loadedForUserId !== loadedForUserId) return;
+    loadSequence += 1;
+    const wasLoading = get().historyStatus === 'loading';
     set((state) => {
       const remaining = state.sessions.filter((s) => s.id !== sessionId);
       const nextActive =
@@ -98,9 +114,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
         activeSessionId: nextActive,
       };
     });
+    if (wasLoading && loadedForUserId) await get().loadSessions(loadedForUserId,loadedForTeamId ?? undefined,{force:true});
   },
 
   async sendMessage(userId, rawContent) {
+    const epoch = chatEpoch;
     const content = rawContent.trim();
     if (!content) return;
     const teamId = services.mode === 'api' ? useTeamStore.getState().activeTeamId : null;
@@ -176,6 +194,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     });
 
     const patchPending = (patch: (message: AiMessage) => AiMessage) => {
+      if (epoch !== chatEpoch || get().loadedForUserId !== userId || get().loadedForTeamId !== teamId) return;
       set((state) => ({
         sessions: state.sessions.map((session) => session.id === sessionId
           ? { ...session, messages: session.messages.map((message) => message.id === placeholderId ? patch(message) : message) }
@@ -186,6 +205,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     void services.core.chat.askQuestion({
       userId, sessionId, content, teamId: teamId ?? undefined,
       onUpdate(update) {
+        if (epoch !== chatEpoch) return;
         if (update.type === 'title') {
           if (get().loadedForUserId !== userId || get().loadedForTeamId !== teamId) return;
           set((state) => ({

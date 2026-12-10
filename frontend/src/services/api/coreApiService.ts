@@ -26,7 +26,7 @@ async function currentUser(): Promise<UserProfile> {
   const [actor, projects, authority] = await Promise.all([
     apiRequest<{ id: string; email: string; displayName?: string }>('/auth/me'),
     apiRequest<Array<{ id: string; role: string }>>('/projects'),
-    apiRequest<{ revision: number }>('/auth/access-revision'),
+    apiRequest<{ revision: number; team_revision?: number; content_revision?: number }>('/auth/access-revision'),
   ]);
   const name = actor.displayName || actor.email.split('@')[0];
   const owned = projects.filter((project) => project.role === 'owner');
@@ -36,12 +36,15 @@ async function currentUser(): Promise<UserProfile> {
     accessibleProjectIds: projects.map((project) => project.id),
     ownedProjectIds: owned.map((project) => project.id),
     accessRevision: authority.revision,
+    teamRevision: authority.team_revision,
+    contentRevision: authority.content_revision,
   };
 }
 
 async function waitForIndexedItem(path: string): Promise<SpaceItem> {
   for (let attempt = 0; attempt < 90; attempt += 1) {
     const item = await apiRequest<SpaceItem>(path);
+    if (item.ingestState === 'failed') throw new Error('资料收录失败');
     if (item.ingestState === 'ready') return item;
     await new Promise<void>((resolve) => window.setTimeout(resolve, 1000));
   }
@@ -54,6 +57,10 @@ async function waitForIndexedItem(path: string): Promise<SpaceItem> {
  */
 export const coreApiService: ICoreServices = {
   auth: {
+    async workspaceRevisions() {
+      const result = await apiRequest<{revision:number;team_revision?:number;content_revision?:number}>('/auth/access-revision');
+      return {access:result.revision,team:result.team_revision ?? 0,content:result.content_revision ?? 0};
+    },
     async accessRevision() {
       return (await apiRequest<{ revision: number }>('/auth/access-revision')).revision;
     },
@@ -115,6 +122,9 @@ export const coreApiService: ICoreServices = {
     },
     async listFeishuCalendarMeetings(teamId) {
       return apiRequest(`/teams/${encodeURIComponent(teamId)}/feishu/calendar-meetings`);
+    },
+    async meetingSourceStates(teamId, projectId) {
+      return apiRequest(`/teams/${encodeURIComponent(teamId)}/projects/${encodeURIComponent(projectId)}/meeting-sources`, { cache: 'no-store' });
     },
     async queueProject(teamId, input) {
       return apiRequest(`/teams/${encodeURIComponent(teamId)}/project-requests`, {
@@ -210,12 +220,15 @@ export const coreApiService: ICoreServices = {
       projectId: string,
       dataSources: ProjectDataSource[],
       newExternalGroups,
+      expectedDataSources,
     ) {
       await apiRequest(
         `/teams/${encodeURIComponent(teamId)}/projects/${encodeURIComponent(projectId)}/data-sources`,
         {
           method: 'PUT',
-          body: JSON.stringify({ data_sources: dataSources, new_external_groups: newExternalGroups ?? [] }),
+          body: JSON.stringify({ data_sources: dataSources, new_external_groups: newExternalGroups ?? [],
+            ...(expectedDataSources ? {expected_data_sources:expectedDataSources} : {}),
+          }),
         },
       );
     },
@@ -328,22 +341,23 @@ export const coreApiService: ICoreServices = {
     async waitUntilReady(itemId) {
       return waitForIndexedItem(`/space/items/${encodeURIComponent(itemId)}`);
     },
-    async updateDocument({ itemId, title, content }) {
+    async updateDocument({ itemId, title, content, expectedRevision }) {
       return apiRequest<SpaceItem>(`/space/items/${encodeURIComponent(itemId)}`, {
         method: 'PUT',
-        body: JSON.stringify({ title, content }),
+        body: JSON.stringify({ title, content, expected_revision: expectedRevision }),
       });
     },
-    async renameItem(itemId, title) {
+    async renameItem(itemId, title, expectedRevision) {
       await apiRequest(`/space/items/${encodeURIComponent(itemId)}/rename`, {
         method: 'PATCH',
-        body: JSON.stringify({ title }),
+        body: JSON.stringify({ title, expected_revision: expectedRevision }),
       });
     },
-    async updateItemTags(itemId, { tags, personalTags }) {
-      const body: Record<string, string[]> = {};
+    async updateItemTags(itemId, { tags, personalTags, expectedRevision }) {
+      const body: Record<string, string[] | number> = {};
       if (tags !== undefined) body.tags = tags;
       if (personalTags !== undefined) body.personal_tags = personalTags;
+      if (expectedRevision !== undefined) body.expected_revision = expectedRevision;
       await apiRequest(`/space/items/${encodeURIComponent(itemId)}/tags`, {
         method: 'PATCH',
         body: JSON.stringify(body),

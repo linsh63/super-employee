@@ -65,6 +65,7 @@ interface TeamState {
   loadFailedForUserId: string | null;
 
   loadTeams: (userId: string) => Promise<void>;
+  refreshMeetingSources: (userId: string, teamId: string, projectId: string, isCurrent?: () => boolean) => Promise<void>;
   selectTeam: (teamId: string) => void;
   createTeam: (params: {
     userId: string;
@@ -111,6 +112,23 @@ interface TeamState {
 }
 
 let teamLoadSequence = 0;
+let meetingLoadSequence = 0;
+let teamEpoch = 0;
+
+function teamContext(state: TeamState, userId = state.loadedForUserId) {
+  return { epoch: teamEpoch, userId, activeTeamId: state.activeTeamId };
+}
+
+function acceptTeamMutation(state: TeamState, context: ReturnType<typeof teamContext>) {
+  if (teamEpoch !== context.epoch || (state.loadedForUserId !== context.userId && state.loadedForUserId !== null)) return false;
+  teamLoadSequence += 1;
+  return true;
+}
+
+function meetingBindings(project?: TeamProject) {
+  return JSON.stringify((project?.dataSources ?? []).filter(source => source.kind === 'meeting')
+    .map(source => [source.id, source.provider, source.externalRefId]).sort());
+}
 
 export const useTeamStore = create<TeamState>((set, get) => ({
   teams: [],
@@ -141,6 +159,27 @@ export const useTeamStore = create<TeamState>((set, get) => ({
     });
   },
 
+  async refreshMeetingSources(userId, teamId, projectId, isCurrent = () => true) {
+    const epoch = teamEpoch;
+    const fetchStates = services.core.team.meetingSourceStates;
+    if (!fetchStates || services.mode !== 'api') return;
+    const project = get().teams.find(team => team.id === teamId)?.projects.find(item => item.id === projectId);
+    if (!project || get().loadedForUserId !== userId) return;
+    const bindings = meetingBindings(project);
+    const sequence = ++meetingLoadSequence;
+    const states = await fetchStates(teamId, projectId);
+    const current = get().teams.find(team => team.id === teamId)?.projects.find(item => item.id === projectId);
+    if (!isCurrent() || epoch !== teamEpoch || sequence !== meetingLoadSequence || get().loadedForUserId !== userId
+        || get().activeTeamId !== teamId || !current || meetingBindings(current) !== bindings) return;
+    if (JSON.stringify(current.meetingSourceStates ?? {}) === JSON.stringify(states)) return;
+    const newlyReady = Object.entries(states).some(([id, value]) =>
+      value.status === 'ready' && current.meetingSourceStates?.[id]?.status !== 'ready');
+    set(state => ({ teams: state.teams.map(team => team.id !== teamId ? team : {
+      ...team, projects: team.projects.map(item => item.id !== projectId ? item : { ...item, meetingSourceStates: states }),
+    }) }));
+    if (newlyReady) refreshSpaceIfActive(teamId);
+  },
+
   selectTeam(teamId) {
     if (get().teams.some((t) => t.id === teamId)) {
       set({ activeTeamId: teamId });
@@ -148,36 +187,46 @@ export const useTeamStore = create<TeamState>((set, get) => ({
   },
 
   async createTeam({ userId, name, description }) {
+    const context = teamContext(get(),userId);
     const created = await services.core.team.createTeam({ userId, name, description });
+    if (!acceptTeamMutation(get(),context)) return created;
     set((state) => ({
       teams: [...state.teams, created],
-      activeTeamId: created.id,
+      activeTeamId: state.activeTeamId === context.activeTeamId ? created.id : state.activeTeamId,
+      loadedForUserId: userId,
     }));
     return created;
   },
 
   async joinTeam({ userId, inviteCode }) {
+    const context = teamContext(get(),userId);
     const joined = await services.core.team.joinTeam({ userId, inviteCode });
+    if (!acceptTeamMutation(get(),context)) return joined;
     set((state) => ({
       teams: state.teams.some((t) => t.id === joined.id)
         ? state.teams.map((t) => (t.id === joined.id ? joined : t))
         : [...state.teams, joined],
-      activeTeamId: joined.id,
+      activeTeamId: state.activeTeamId === context.activeTeamId ? joined.id : state.activeTeamId,
+      loadedForUserId: userId,
     }));
     return joined;
   },
 
   async renameTeam(teamId, name) {
+    const context = teamContext(get());
     const trimmed = name.trim();
     if (!trimmed) return;
     await services.core.team.renameTeam(teamId, trimmed);
+    if (!acceptTeamMutation(get(),context)) return;
     set((state) => ({
       teams: state.teams.map((t) => (t.id === teamId ? { ...t, name: trimmed } : t)),
     }));
   },
 
   async updateMemberRole(teamId, targetUserId, role) {
+    const context = teamContext(get());
     await services.core.team.updateMemberRole(teamId, targetUserId, role);
+    if (!acceptTeamMutation(get(),context)) return;
     set((state) => ({
       teams: state.teams.map((team) =>
         team.id === teamId
@@ -193,7 +242,9 @@ export const useTeamStore = create<TeamState>((set, get) => ({
   },
 
   async removeMember(teamId, targetUserId) {
+    const context = teamContext(get());
     await services.core.team.removeMember(teamId, targetUserId);
+    if (!acceptTeamMutation(get(),context)) return;
     set((state) => ({
       teams: state.teams.map((team) =>
         team.id === teamId
@@ -214,7 +265,9 @@ export const useTeamStore = create<TeamState>((set, get) => ({
   },
 
   async createProject(teamId, params) {
+    const context = teamContext(get());
     const created = await services.core.team.createProject(teamId, params);
+    if (!acceptTeamMutation(get(),context)) return created;
     const userId = get().loadedForUserId;
     if (services.mode === 'api' && userId) {
       await get().loadTeams(userId);
@@ -244,9 +297,11 @@ export const useTeamStore = create<TeamState>((set, get) => ({
   },
 
   async renameProject(teamId, projectId, name) {
+    const context = teamContext(get());
     const trimmed = name.trim();
     if (!trimmed) return;
     await services.core.team.renameProject(teamId, projectId, trimmed);
+    if (!acceptTeamMutation(get(),context)) return;
     set((state) => ({
       teams: state.teams.map((team) =>
         team.id === teamId
@@ -263,12 +318,14 @@ export const useTeamStore = create<TeamState>((set, get) => ({
   },
 
   async updateProject(teamId, projectId, { name, description }) {
+    const context = teamContext(get());
     const trimmed = name.trim();
-    const nextDesc = description?.trim() || undefined;
+    const nextDesc = description === undefined ? undefined : description.trim();
     await services.core.team.updateProject(teamId, projectId, {
       name: trimmed,
       description: nextDesc,
     });
+    if (!acceptTeamMutation(get(),context)) return;
     set((state) => ({
       teams: state.teams.map((team) =>
         team.id === teamId
@@ -285,6 +342,7 @@ export const useTeamStore = create<TeamState>((set, get) => ({
   },
 
   async updateProjectGroups(teamId, projectId, boundGroupIds, newExternalGroups = []) {
+    const context = teamContext(get());
     const expectedGroup = get().teams.find((team) => team.id === teamId)
       ?.projects.find((project) => project.id === projectId)?.boundGroupIds[0];
     await services.core.team.updateProjectGroups(
@@ -294,6 +352,7 @@ export const useTeamStore = create<TeamState>((set, get) => ({
       newExternalGroups,
       expectedGroup,
     );
+    if (!acceptTeamMutation(get(),context)) return;
     const userId = get().loadedForUserId;
     if (services.mode === 'api' && userId) {
       await get().loadTeams(userId);
@@ -338,12 +397,16 @@ export const useTeamStore = create<TeamState>((set, get) => ({
   },
 
   async updateProjectDataSources(teamId, projectId, dataSources, newExternalGroups = []) {
+    const context = teamContext(get());
+    const expected = get().teams.find(team => team.id === teamId)?.projects.find(project => project.id === projectId)?.dataSources ?? [];
     await services.core.team.updateProjectDataSources(
       teamId,
       projectId,
       dataSources,
       newExternalGroups,
+      expected,
     );
+    if (!acceptTeamMutation(get(),context)) return;
     const userId = get().loadedForUserId;
     if (services.mode === 'api' && userId) {
       await get().loadTeams(userId);
@@ -378,7 +441,9 @@ export const useTeamStore = create<TeamState>((set, get) => ({
   },
 
   async deleteProject(teamId, projectId) {
+    const context = teamContext(get());
     await services.core.team.deleteProject(teamId, projectId);
+    if (!acceptTeamMutation(get(),context)) return;
     set((state) => ({
       teams: state.teams.map((team) =>
         team.id === teamId
@@ -391,6 +456,7 @@ export const useTeamStore = create<TeamState>((set, get) => ({
 }));
 
 export function clearTeamSession() {
+  teamEpoch += 1;
   teamLoadSequence += 1;
   useTeamStore.setState(useTeamStore.getInitialState());
   clearSpaceSession();

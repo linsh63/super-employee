@@ -14,8 +14,38 @@ export function resolveSpaceItem(items: SpaceItem[], id: string) {
 }
 
 let loadSequence = 0;
+let spaceEpoch = 0;
+const documentWrites = new Map<string, Promise<void>>();
+const editingRevisions = new Map<string,number>();
+const documentDrafts = new Map<string,{content:string;title:string;revision?:number}>();
+
+function editKey(context: ReturnType<typeof spaceContext>,itemId: string) {
+  return `${context.epoch}:${context.userId}:${context.teamId}:${itemId}`;
+}
+
+function spaceContext(state: { loadedForUserId: string | null; loadedForTeamId: string | null },
+  userId = state.loadedForUserId, teamId = state.loadedForTeamId) {
+  return { epoch: spaceEpoch, userId, teamId };
+}
+
+function currentSpace(state: { loadedForUserId: string | null; loadedForTeamId: string | null }, context: ReturnType<typeof spaceContext>) {
+  return context.epoch === spaceEpoch && (services.mode !== 'api'
+    || (state.loadedForUserId === context.userId && state.loadedForTeamId === context.teamId));
+}
+
+async function writeDocument(context: ReturnType<typeof spaceContext>, itemId: string, operation: () => Promise<void>) {
+  const key = `${context.epoch}:${context.userId}:${context.teamId}:${itemId}`;
+  const previous = documentWrites.get(key) ?? Promise.resolve();
+  const pending = previous.catch(() => {}).then(operation);
+  documentWrites.set(key, pending);
+  try { await pending; }
+  finally { if (documentWrites.get(key) === pending) documentWrites.delete(key); }
+}
 
 export function clearSpaceSession() {
+  spaceEpoch += 1;
+  editingRevisions.clear();
+  documentDrafts.clear();
   loadSequence += 1;
   useSpaceStore.setState(useSpaceStore.getInitialState());
 }
@@ -57,6 +87,9 @@ interface SpaceState {
   locateTarget: SpaceLocateTarget | null;
 
   loadSpace: (userId: string, teamId: string) => Promise<void>;
+  beginEditing: (itemId: string, revision?: number) => void;
+  editingRevision: (itemId: string) => number | undefined;
+  documentDraft: (itemId: string) => {content:string;title:string;revision?:number} | undefined;
   selectAllView: () => void;
   selectProjectFilter: (name: string) => void;
   toggleProjectFilter: (name: string) => void;
@@ -92,7 +125,7 @@ interface SpaceState {
   renameItem: (itemId: string, title: string) => Promise<void>;
   updateItemTags: (
     itemId: string,
-    payload: { tags?: string[]; personalTags?: string[] },
+    payload: { tags?: string[]; personalTags?: string[]; expectedRevision?: number },
   ) => Promise<void>;
   deleteItem: (itemId: string) => Promise<void>;
 }
@@ -124,10 +157,19 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   editingOnOpen: false,
   locateTarget: null,
 
+  beginEditing(itemId,revision) {
+    const key=editKey(spaceContext(get()),itemId);
+    const base=documentDrafts.get(key)?.revision ?? revision;
+    if (base !== undefined) editingRevisions.set(key,base);
+  },
+  editingRevision(itemId) { return editingRevisions.get(editKey(spaceContext(get()),itemId)); },
+  documentDraft(itemId) { return documentDrafts.get(editKey(spaceContext(get()),itemId)); },
+
   async loadSpace(userId, teamId) {
     const sequence = ++loadSequence;
     const tagScope = get().tagScope;
     if (tagScope && (tagScope.teamId !== teamId || tagScope.userId !== userId)) {
+      spaceEpoch += 1;
       set({ items: [], projects: [], personalTags: [], tagScope: null, activeItemId: null, selectedProject: null, selectedTag: null,
         loadedForUserId: null, loadedForTeamId: null, detailOnlyItemId: null, itemLoadFailure: null });
     }
@@ -247,7 +289,9 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   },
 
   openItem(itemId, startEditing = false) {
-    const cleared = clearItemView(get());
+    const before=get(), baseline=get().editingRevision(before.activeItemId ?? '');
+    const cleared = clearItemView(before);
+    if (before.activeItemId === itemId && baseline !== undefined) editingRevisions.set(editKey(spaceContext(before),itemId),baseline);
     set({
       ...cleared,
       activeItemId: resolveSpaceItem(cleared.items, itemId)?.id ?? itemId,
@@ -256,7 +300,9 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   },
 
   openItemWithLocate(itemId, snippet) {
-    const cleared = clearItemView(get());
+    const before=get(), baseline=get().editingRevision(before.activeItemId ?? '');
+    const cleared = clearItemView(before);
+    if (before.activeItemId === itemId && baseline !== undefined) editingRevisions.set(editKey(spaceContext(before),itemId),baseline);
     set({
       ...cleared,
       activeItemId: resolveSpaceItem(cleared.items, itemId)?.id ?? itemId,
@@ -279,8 +325,11 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   },
 
   async createTag(tag, scope) {
+    const context = spaceContext(get());
     const normalized = await services.core.space.createTag(tag, scope, get().loadedForTeamId ?? undefined);
+    if (!currentSpace(get(),context)) return '';
     if (!normalized) return '';
+    loadSequence += 1;
     set((state) =>
       scope === 'personal'
         ? {
@@ -298,9 +347,12 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   },
 
   async renameTag(oldTag, newTag, scope) {
+    const context = spaceContext(get());
     const next = newTag.trim().replace(/^#/, '');
     if (!next || next === oldTag) return;
     await services.core.space.renameTag(oldTag, next, scope, get().loadedForTeamId ?? undefined);
+    if (!currentSpace(get(),context)) return;
+    loadSequence += 1;
     set((state) => ({
       projects:
         scope === 'team'
@@ -333,7 +385,10 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   },
 
   async deleteTag(tag, scope) {
+    const context = spaceContext(get());
     await services.core.space.deleteTag(tag, scope, get().loadedForTeamId ?? undefined);
+    if (!currentSpace(get(),context)) return;
+    loadSequence += 1;
     set((state) => ({
       projects:
         scope === 'team' ? state.projects.filter((t) => t !== tag) : state.projects,
@@ -359,6 +414,8 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   },
 
   async createDocument(userId, teamId, initialFilters) {
+    const context = spaceContext(get(),userId,teamId);
+    const previousSelection = get().activeItemId;
     const tags = initialFilters?.project ? [initialFilters.project] : [];
     const personalTags = initialFilters?.tag ? [initialFilters.tag] : [];
     const created = await services.core.space.createDocument({
@@ -369,7 +426,10 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
       tags,
       personalTags,
     });
+    if (!currentSpace(get(),context)) return created;
+    loadSequence += 1;
     set((state) => {
+      if (state.activeItemId !== previousSelection) return { items: [created,...state.items] };
       const cleared = clearItemView(state);
       return {
         ...cleared,
@@ -384,11 +444,14 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   },
 
   async uploadFiles(userId, teamId, files, initialFilters) {
+    const context = spaceContext(get(),userId,teamId);
     const taskStore = useAsyncTaskStore.getState();
     const initialProjects = initialFilters?.project ? [initialFilters.project] : [];
     const initialPersonalTags = initialFilters?.tag ? [initialFilters.tag] : [];
+    let failures = 0;
 
     for (const file of files) {
+      if (!currentSpace(get(),context)) return;
       const taskId = taskStore.enqueueTask({ type: 'doc_ingest', label: `收录 ${file.name}` });
       try {
         let content = '';
@@ -404,6 +467,7 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
           if (!content.trim()) content = `# ${file.name}\n\n（空文件）`;
         }
 
+        if (!currentSpace(get(),context)) return;
         const { item, readyPromise } = await services.core.space.uploadFile({
           userId,
           teamId,
@@ -414,57 +478,80 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
           personalTags: initialPersonalTags,
         });
 
-        set((state) => ({
-          items: [item, ...state.items],
-          personalTags: Array.from(new Set([...state.personalTags, ...item.personalTags])),
-        }));
+        if (currentSpace(get(),context)) {
+          loadSequence += 1;
+          set((state) => ({
+            items: [item, ...state.items],
+            personalTags: Array.from(new Set([...state.personalTags, ...item.personalTags])),
+          }));
+        }
 
         void readyPromise
           .then((completedItem) => {
+            if (!currentSpace(get(),context)) return;
             set((state) => ({
               items: state.items.map((it) => (it.id === completedItem.id ? completedItem : it)),
             }));
             useAsyncTaskStore.getState().markCompleted(taskId);
           })
           .catch(() => {
-            useAsyncTaskStore.getState().markFailed(taskId);
+            if (currentSpace(get(),context)) useAsyncTaskStore.getState().markFailed(taskId);
           });
       } catch {
-        useAsyncTaskStore.getState().markFailed(taskId);
+        if (currentSpace(get(),context)) { failures += 1; useAsyncTaskStore.getState().markFailed(taskId); }
       }
     }
+    if (failures && currentSpace(get(),context)) throw Object.assign(new Error('部分文件收录失败'),{code:'space_upload_failed'});
   },
 
   async updateDocument({ itemId, userId, title, content }) {
-    const updated = await services.core.space.updateDocument({
-      itemId,
-      userId,
-      title,
-      content,
+    const context = spaceContext(get());
+    const key = editKey(context,itemId);
+    const displayed = get().items.find(item => item.id === itemId)?.revision;
+    if (!editingRevisions.has(key) && displayed !== undefined) editingRevisions.set(key,displayed);
+    documentDrafts.set(key,{title,content,revision:editingRevisions.get(key)});
+    await writeDocument(context,itemId,async () => {
+      if (!currentSpace(get(),context)) return;
+      const current = get().items.find(item => item.id === itemId);
+      if (!current) return;
+      const updated = await services.core.space.updateDocument({ itemId,userId,title,content,expectedRevision:editingRevisions.get(key) });
+      if (!currentSpace(get(),context) || !get().items.some(item => item.id === itemId)) return;
+      if (updated.revision !== undefined) editingRevisions.set(key,Math.max(editingRevisions.get(key) ?? 0,updated.revision));
+      const draft=documentDrafts.get(key);
+      if (draft?.title===title && draft.content===content) documentDrafts.delete(key);
+      else if (draft && updated.revision !== undefined) draft.revision=editingRevisions.get(key);
+      if ((get().items.find(item => item.id === itemId)?.revision ?? 0) > (updated.revision ?? 0)) return;
+      loadSequence += 1;
+      set(state => ({ items: state.items.map(item => item.id === itemId ? updated : item).sort((a,b) => b.updatedOrder-a.updatedOrder) }));
+      refreshWhenIndexed(updated);
     });
-    set((state) => ({
-      items: state.items
-        .map((it) => (it.id === itemId ? updated : it))
-        .sort((a, b) => b.updatedOrder - a.updatedOrder),
-    }));
-    refreshWhenIndexed(updated);
   },
 
   async renameItem(itemId, title) {
     const trimmed = title.trim();
     if (!trimmed) return;
-    await services.core.space.renameItem(itemId, trimmed);
-    const item = get().items.find((current) => current.id === itemId);
-    if (!item) return;
-    const updated = { ...item, title: trimmed };
-    if (services.mode === 'api' && item.tags.length) updated.ingestState = 'processing';
-    set((state) => ({
-      items: state.items.map((it) => (it.id === itemId ? updated : it)),
-    }));
-    refreshWhenIndexed(updated);
+    const context = spaceContext(get());
+    const key = editKey(context,itemId);
+    const displayed = get().items.find(item => item.id === itemId)?.revision;
+    if (!editingRevisions.has(key) && displayed !== undefined) editingRevisions.set(key,displayed);
+    await writeDocument(context,itemId,async () => {
+      if (!currentSpace(get(),context)) return;
+      const item = get().items.find(current => current.id === itemId);
+      if (!item) return;
+      await services.core.space.renameItem(itemId,trimmed,editingRevisions.get(key));
+      if (!currentSpace(get(),context)) return;
+      const updated = services.mode === 'api' && services.core.space.getItem
+        ? await services.core.space.getItem(itemId) : { ...item,title:trimmed };
+      if (!currentSpace(get(),context) || !get().items.some(current => current.id === itemId)) return;
+      if (updated.revision !== undefined) editingRevisions.set(key,Math.max(editingRevisions.get(key) ?? 0,updated.revision));
+      loadSequence += 1;
+      set(state => ({items:state.items.map(current => current.id === itemId ? updated : current)}));
+      refreshWhenIndexed(updated);
+    });
   },
 
-  async updateItemTags(itemId, { tags, personalTags }) {
+  async updateItemTags(itemId, { tags, personalTags, expectedRevision:providedRevision }) {
+    const context = spaceContext(get());
     const cleanProjects =
       tags !== undefined
         ? Array.from(new Set(tags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)))
@@ -473,7 +560,10 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
       personalTags !== undefined
         ? Array.from(new Set(personalTags.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)))
         : undefined;
-    await services.core.space.updateItemTags(itemId, { tags: cleanProjects, personalTags: cleanPersonal });
+    const expectedRevision = providedRevision ?? get().items.find(item => item.id === itemId)?.revision;
+    await services.core.space.updateItemTags(itemId, { tags: cleanProjects, personalTags: cleanPersonal, expectedRevision });
+    if (!currentSpace(get(),context)) return;
+    loadSequence += 1;
     const { loadedForUserId, loadedForTeamId } = get();
     if (services.mode === 'api' && loadedForUserId && loadedForTeamId) {
       await get().loadSpace(loadedForUserId, loadedForTeamId);
@@ -497,7 +587,10 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
   },
 
   async deleteItem(itemId) {
+    const context = spaceContext(get());
     await services.core.space.deleteItem(itemId);
+    if (!currentSpace(get(),context)) return;
+    loadSequence += 1;
     set((state) => ({
       items: state.items.filter((it) => it.id !== itemId),
       activeItemId: state.activeItemId === itemId ? null : state.activeItemId,

@@ -38,6 +38,7 @@ import { services } from '@/services/registry';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
 import { GENERAL_PROJECT_FILTER, GENERAL_SCOPE_TAG, resolveSpaceItem, useSpaceStore } from '@/stores/useSpaceStore';
+import { crudErrorMessage, useCrudAction } from '@/hooks/useCrudAction';
 import { getMemberRole, isTeamAdminRole, useTeamStore } from '@/stores/useTeamStore';
 import type { SpaceItem, SpaceItemType, SpaceTagScope } from '@/types/domain';
 
@@ -331,6 +332,7 @@ export function SpacePage() {
   const [pickerModal, setPickerModal] = useState<{
     itemId: string;
     mode: 'project' | 'tag';
+    revision?: number;
   } | null>(null);
   const [pickerDraft, setPickerDraft] = useState<string[]>([]);
   const [pickerSearch, setPickerSearch] = useState('');
@@ -342,6 +344,10 @@ export function SpacePage() {
   // 详情页标题实时编辑与自动保存状态
   const [docTitleDraft, setDocTitleDraft] = useState('');
   const [isSavingDoc, setIsSavingDoc] = useState(false);
+  const [networkSaves,setNetworkSaves] = useState<Record<string,number>>({});
+  const [saveErrors,setSaveErrors] = useState<Record<string,string>>({});
+  const titleFocused = useRef(false);
+  const pageAction = useCrudAction(`${spaceUserId}:${spaceTeamId}:${deletingItem?.id}:${deletingTagTarget?.name}:${renamingTarget?.id}:${renamingTagTarget?.name}:${pickerModal?.itemId}:${addingTagScope}`);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const newTagInputRef = useRef<HTMLInputElement>(null);
@@ -410,25 +416,33 @@ export function SpacePage() {
   // 兼容直接通过 URL /space?item=<id>&locate=<snippet> 打开（写入全局 Store，避免 StrictMode 丢失状态）
   useEffect(() => {
     const requestedItemId = searchParams.get('item');
-    if (!spaceReady || !requestedItemId || items.length === 0) return;
-    if (resolveSpaceItem(items, requestedItemId)) {
-      const requestedLocate = searchParams.get('locate')?.trim() ?? '';
-      if (requestedLocate) {
-        openItemWithLocate(requestedItemId, requestedLocate);
-      } else {
-        openItem(requestedItemId);
-      }
-      const next = new URLSearchParams(searchParams);
-      next.delete('item');
-      next.delete('locate');
-      setSearchParams(next, { replace: true });
+    if (!spaceReady || !requestedItemId) return;
+    const requestedLocate = searchParams.get('locate')?.trim() ?? '';
+    if (requestedLocate) {
+      openItemWithLocate(requestedItemId, requestedLocate);
+    } else {
+      openItem(requestedItemId);
     }
-  }, [searchParams, items, spaceReady, openItem, openItemWithLocate, setSearchParams]);
+    // Deduplication may omit an authorized historical original from the list.
+    // The store's detail fallback must still recheck and open that citation.
+    if (!resolveSpaceItem(items, requestedItemId) && spaceUserId && spaceTeamId) {
+      void loadSpace(spaceUserId, spaceTeamId).catch(console.warn);
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('item');
+    next.delete('locate');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, items, spaceReady, spaceUserId, spaceTeamId, loadSpace, openItem, openItemWithLocate, setSearchParams]);
 
   const activeItem = useMemo(
     () => spaceReady ? items.find((it) => it.id === activeItemId) ?? null : null,
     [items, activeItemId, spaceReady],
   );
+  useEffect(() => {
+    if (activeItem?.editable !== false && activeItem) useSpaceStore.getState().beginEditing(activeItem.id,activeItem.revision);
+    // Keep the editor's base revision until it acknowledges its own write or is reopened.
+    // A background publication must not silently rebase an old local draft.
+  },[activeItem?.id,spaceUserId,spaceTeamId]);
 
   useLayoutEffect(() => {
     const position = listReturnPosition.current;
@@ -448,7 +462,7 @@ export function SpacePage() {
       setIsSavingDoc(false);
       return;
     }
-    setDocTitleDraft(activeItem.title);
+    if (!titleFocused.current) setDocTitleDraft(useSpaceStore.getState().documentDraft(activeItem.id)?.title ?? activeItem.title);
     setIsSavingDoc(false);
     if (editingOnOpen) {
       consumeEditingOnOpen();
@@ -596,10 +610,10 @@ export function SpacePage() {
 
   const handleCreateDoc = () => {
     if (!currentUser || !activeTeam) return;
-    void createDocument(currentUser.id, activeTeam.id, {
+    void pageAction.run(() => createDocument(currentUser.id, activeTeam.id, {
       project: selectedProject,
       tag: selectedTag,
-    });
+    }));
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -607,10 +621,23 @@ export function SpacePage() {
     if (!fileList || fileList.length === 0 || !currentUser || !activeTeam) return;
     const files = Array.from(fileList);
     e.target.value = '';
-    void uploadFiles(currentUser.id, activeTeam.id, files, {
+    void pageAction.run(() => uploadFiles(currentUser.id, activeTeam.id, files, {
       project: selectedProject,
       tag: selectedTag,
-    });
+    }));
+  };
+
+  const trackSave = async (itemId: string, operation: () => Promise<void>) => {
+    const key = `${currentUser?.id}:${itemId}`;
+    setNetworkSaves(previous => ({...previous,[key]:(previous[key] ?? 0)+1}));
+    try {
+      await operation();
+      setSaveErrors(previous => ({...previous,[key]:''}));
+    } catch (error) {
+      setSaveErrors(previous => ({...previous,[key]:crudErrorMessage(error)}));
+    } finally {
+      setNetworkSaves(previous => ({...previous,[key]:Math.max(0,(previous[key] ?? 1)-1)}));
+    }
   };
 
   const handleAutoSaveMarkdown = (itemId: string, markdown: string) => {
@@ -619,15 +646,16 @@ export function SpacePage() {
     if (!target || target.editable === false) return;
     const title =
       activeItem?.id === itemId ? docTitleDraft.trim() || target?.title || '未命名文档.md' : target?.title || '未命名文档.md';
-    void updateDocument({
+    void trackSave(itemId,() => updateDocument({
       itemId,
       userId: currentUser.id,
       title,
       content: markdown,
-    });
+    }));
   };
 
   const handleCommitHeaderTitle = () => {
+    titleFocused.current = false;
     if (!activeItem || activeItem.type !== 'document' || activeItem.editable === false) return;
     const trimmed = docTitleDraft.trim();
     if (!trimmed) {
@@ -635,25 +663,24 @@ export function SpacePage() {
       return;
     }
     if (trimmed !== activeItem.title) {
-      void renameItem(activeItem.id, trimmed);
+      void trackSave(activeItem.id,() => renameItem(activeItem.id, trimmed));
     }
   };
 
   const handleCommitNewTag = async () => {
     const scope = addingTagScope;
     const next = newTagDraft.trim().replace(/^#/, '');
-    setAddingTagScope(null);
-    setNewTagDraft('');
     if (!scope || !next) return;
-    const created = await createTag(next, scope);
-    if (created) {
+    await pageAction.run(() => createTag(next, scope),created => {
+      if (!created) return;
+      setAddingTagScope(null); setNewTagDraft('');
       if (scope === 'personal') {
         toggleTagFilter(created);
       } else {
         toggleProjectFilter(created);
       }
       closeMobileDrawer();
-    }
+    });
   };
 
   const beginRenameSidebarTag = (scope: SpaceTagScope, name: string) => {
@@ -669,15 +696,14 @@ export function SpacePage() {
     if (!renamingTagTarget) return;
     const { scope, name: oldTag } = renamingTagTarget;
     const next = renameTagDraft.trim().replace(/^#/, '');
-    setRenamingTagTarget(null);
     if (next && next !== oldTag) {
-      void renameTag(oldTag, next, scope);
-    }
+      void pageAction.run(() => renameTag(oldTag, next, scope),() => setRenamingTagTarget(null));
+    } else setRenamingTagTarget(null);
   };
 
   const openPickerModal = (item: SpaceItem, mode: 'project' | 'tag') => {
     if (mode === 'project' && item.assignable === false) return;
-    setPickerModal({ itemId: item.id, mode });
+    setPickerModal({ itemId: item.id, mode, revision:item.revision });
     setPickerDraft(mode === 'project' ? [...item.tags] : [...item.personalTags]);
     setPickerSearch('');
     window.setTimeout(() => pickerSearchInputRef.current?.focus(), 30);
@@ -708,13 +734,11 @@ export function SpacePage() {
     const finalList = Array.from(
       new Set(pickerDraft.map((t) => t.trim().replace(/^#/, '')).filter(Boolean)),
     );
-    setPickerModal(null);
-    setPickerSearch('');
     if (mode === 'project') {
       for (const origin of originScopeTags) if (!finalList.includes(origin)) finalList.push(origin);
-      void updateItemTags(itemId, { tags: finalList });
+      void pageAction.run(() => updateItemTags(itemId, { tags: finalList,expectedRevision:pickerModal.revision }),() => {setPickerModal(null);setPickerSearch('');});
     } else {
-      void updateItemTags(itemId, { personalTags: finalList });
+      void pageAction.run(() => updateItemTags(itemId, { personalTags: finalList }),() => {setPickerModal(null);setPickerSearch('');});
     }
   };
 
@@ -732,12 +756,13 @@ export function SpacePage() {
     if (!renamingTarget) return;
     const trimmed = renameDraft.trim();
     if (trimmed) {
-      void renameItem(renamingTarget.id, trimmed);
-      if (activeItem?.id === renamingTarget.id) {
-        setDocTitleDraft(trimmed);
-      }
+      void pageAction.run(() => renameItem(renamingTarget.id, trimmed),() => {
+        if (activeItem?.id === renamingTarget.id) setDocTitleDraft(trimmed);
+        setRenamingTarget(null);
+      });
+    } else {
+      setRenamingTarget(null);
     }
-    setRenamingTarget(null);
   };
 
   const renderSidebarTagSection = (
@@ -1108,6 +1133,7 @@ export function SpacePage() {
                 {activeItem.type === 'document' ? (
                   <input
                     value={docTitleDraft}
+                    onFocus={() => {titleFocused.current=true;}}
                     readOnly={activeItem.editable === false}
                     onChange={(e) => setDocTitleDraft(e.target.value)}
                     onBlur={handleCommitHeaderTitle}
@@ -1128,8 +1154,13 @@ export function SpacePage() {
 
               <div className="flex shrink-0 items-center gap-1.5">
                 {activeItem.type === 'document' ? (
-                  <span className="mr-1 text-[12px] text-tertiary">
-                    {isSavingDoc ? '保存中…' : '已自动保存'}
+                  <span role="status" title={saveErrors[`${currentUser?.id}:${activeItem.id}`] || undefined}
+                    className={`mr-1 text-[12px] ${saveErrors[`${currentUser?.id}:${activeItem.id}`] ? 'text-danger' : 'text-tertiary'}`}>
+                    {saveErrors[`${currentUser?.id}:${activeItem.id}`] ? '保存失败，草稿未保存'
+                      : isSavingDoc || networkSaves[`${currentUser?.id}:${activeItem.id}`] ? '保存中…'
+                        : activeItem.ingestState === 'failed' ? '原文已保存，收录失败；Ctrl/Cmd+S 重试'
+                        : (useSpaceStore.getState().editingRevision(activeItem.id) ?? activeItem.revision ?? 0) < (activeItem.revision ?? 0)
+                          ? '文档已有更新，请重新打开' : '已自动保存'}
                   </span>
                 ) : (
                   <Badge variant="soft" color="secondary" size="md" pill>
@@ -1356,7 +1387,7 @@ export function SpacePage() {
                 {activeItem.type === 'document' && activeItem.editable !== false ? (
                   <WysiwygDocEditor
                     key={activeItem.id}
-                    initialMarkdown={activeItem.content}
+                    initialMarkdown={useSpaceStore.getState().documentDraft(activeItem.id)?.content ?? activeItem.content}
                     autoFocus
                     locateText={activeLocateSnippet}
                     locateNonce={locateTarget?.nonce ?? 0}
@@ -1710,6 +1741,8 @@ export function SpacePage() {
                             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-tertiary">
                               {item.ingestState === 'processing' ? (
                                 <ShimmerText className="text-[12px]">正在收录索引…</ShimmerText>
+                              ) : item.ingestState === 'failed' ? (
+                                <span className="text-danger">收录失败</span>
                               ) : (
                                 <span>
                                   {item.updatedAt} · {item.sizeLabel}
@@ -1869,6 +1902,8 @@ export function SpacePage() {
                         <p className="mt-1.5 line-clamp-2 text-[12.5px] leading-[1.6] text-secondary">
                           {item.ingestState === 'processing' ? (
                             <ShimmerText className="text-[12.5px]">正在收录索引…</ShimmerText>
+                          ) : item.ingestState === 'failed' ? (
+                            <span className="text-danger">收录失败</span>
                           ) : (
                             extractExcerpt(item.content) || '空白文档'
                           )}
@@ -2056,7 +2091,7 @@ export function SpacePage() {
         </div>
       )}
 
-      {originScopeNotice && createPortal(
+      {(originScopeNotice || pageAction.error) && createPortal(
         <div
           role="status"
           style={{
@@ -2065,7 +2100,7 @@ export function SpacePage() {
           }}
           className="pointer-events-none fixed top-6 left-1/2 z-[100] w-max max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-[10px] px-4 py-2 text-center text-[13px] backdrop-blur-md"
         >
-          {originScopeNotice}
+          {originScopeNotice || pageAction.error}
         </div>,
         document.body,
       )}
@@ -2330,10 +2365,10 @@ export function SpacePage() {
                 color="danger"
                 size="sm"
                 pill={false}
+                disabled={pageAction.busy}
                 onClick={() => {
                   const id = deletingItem.id;
-                  setDeletingItem(null);
-                  void deleteItem(id);
+                  void pageAction.run(() => deleteItem(id),() => setDeletingItem(null));
                 }}
               >
                 Delete
@@ -2399,10 +2434,10 @@ export function SpacePage() {
                 color="danger"
                 size="sm"
                 pill={false}
+                disabled={pageAction.busy}
                 onClick={() => {
                   const target = deletingTagTarget;
-                  setDeletingTagTarget(null);
-                  void deleteTag(target.name, target.scope);
+                  void pageAction.run(() => deleteTag(target.name, target.scope),() => setDeletingTagTarget(null));
                 }}
               >
                 Delete

@@ -225,12 +225,12 @@ export function WysiwygDocEditor({
   onDirtyRef.current = onDirtyStateChange;
   onLocateCompleteRef.current = onLocateComplete;
 
-  const flushSave = () => {
+  const flushSave = (force = false) => {
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-    if (!dirtyRef.current) return;
+    if (!dirtyRef.current && !force) return;
     dirtyRef.current = false;
     onSaveRef.current(latestMarkdownRef.current);
     onDirtyRef.current?.(false);
@@ -446,7 +446,7 @@ export function WysiwygDocEditor({
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        flushSave();
+        flushSave(true);
       }
     };
     window.addEventListener('keydown', onKeyDown);
