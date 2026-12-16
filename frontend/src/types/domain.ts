@@ -438,3 +438,81 @@ export interface SpaceItem {
   updatedOrder: number;
   ingestState: 'ready' | 'processing' | 'failed';
 }
+
+/** Scheduled 模块：机器人自动识别的项目待决议事项（赞同 - 反对 >= approvalThreshold 自动通过） */
+export type ScheduledDecisionChoice = 'approve' | 'reject';
+export type ScheduledDecisionStatus = 'pending' | 'approved' | 'rejected';
+export type ScheduledDecisionSourceKind = 'group_chat' | 'meeting' | 'document';
+
+export interface ScheduledDecisionVote {
+  userId: string;
+  userName: string;
+  avatarText: string;
+  avatarColor: TeamMember['avatarColor'];
+  choice: ScheduledDecisionChoice;
+  votedAt: string;
+}
+
+export interface ScheduledDecision {
+  id: string;
+  teamId: string;
+  projectId: string;
+  projectName: string;
+  title: string;
+  summary: string;
+  sourceKind: ScheduledDecisionSourceKind;
+  sourceLabel: string;
+  sourceTitle: string;
+  sourceSnippet: string;
+  sourceSpaceItemId?: string;
+  /** 通过阈值：赞同数 - 反对数 >= approvalThreshold（默认 2） */
+  approvalThreshold: number;
+  status: ScheduledDecisionStatus;
+  votes: ScheduledDecisionVote[];
+  createdAt: string;
+  resolvedAt?: string;
+}
+
+/** Scheduled 模块：成员配置的定时任务（定时提醒 / 定时周报 / 变更监测 / 自定义） */
+export type ScheduledTaskKind = 'reminder' | 'digest' | 'monitor' | 'custom';
+export type ScheduledTaskFrequency =
+  | 'interval'
+  | 'daily'
+  | 'weekdays'
+  | 'weekly'
+  | 'custom'
+  | 'once'
+  | 'monthly'
+  | 'monitoring';
+export type ScheduledTaskStatus = 'active' | 'paused' | 'completed';
+export type ScheduledDeliveryChannel = 'feishu_group' | 'space_doc' | 'in_app';
+
+export interface ScheduledTaskRun {
+  id: string;
+  ranAt: string;
+  status: 'succeeded' | 'skipped' | 'failed';
+  summary: string;
+}
+
+export interface ScheduledTask {
+  id: string;
+  teamId: string;
+  projectId: string | null;
+  projectName: string;
+  title: string;
+  kind: ScheduledTaskKind;
+  frequency: ScheduledTaskFrequency;
+  weekday?: number;
+  dayOfMonth?: number;
+  onceDate?: string;
+  intervalMinutes?: number;
+  timeOfDay: string;
+  prompt: string;
+  deliveryChannel: ScheduledDeliveryChannel;
+  status: ScheduledTaskStatus;
+  nextRunLabel: string;
+  createdByUserId: string;
+  createdByName: string;
+  createdAt: string;
+  recentRuns: ScheduledTaskRun[];
+}

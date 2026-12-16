@@ -6,6 +6,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { AiChatPage } from '@/features/ai-chat/AiChatPage';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { BotPage } from '@/features/bot/BotPage';
+import { ScheduledPage } from '@/features/scheduled/ScheduledPage';
 import { SpacePage } from '@/features/space/SpacePage';
 import { TeamPage } from '@/features/team/TeamPage';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -58,6 +59,7 @@ export function App() {
             <Route element={currentUser ? <AppShell /> : <Navigate to="/login" replace />}>
               <Route path="/" element={<Navigate to="/chat" replace />} />
               <Route path="/chat" element={<AiChatPage />} />
+              <Route path="/scheduled" element={<ScheduledPage />} />
               <Route path="/space" element={<SpacePage />} />
               <Route path="/team" element={<TeamPage />} />
               <Route path="/bot" element={<BotPage />} />

@@ -17,8 +17,14 @@ import {
 import { Menu } from '@openai/apps-sdk-ui/components/Menu';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
-import { useSpaceStore } from '@/stores/useSpaceStore';
-import { useTeamStore } from '@/stores/useTeamStore';
+import { createSeedScheduledData, useScheduledStore } from '@/stores/useScheduledStore';
+import { GENERAL_SCOPE_TAG, useSpaceStore } from '@/stores/useSpaceStore';
+import {
+  getMemberRole,
+  getMemberVisibleProjectNames,
+  isTeamAdminRole,
+  useTeamStore,
+} from '@/stores/useTeamStore';
 import { useThemeStore } from '@/stores/useThemeStore';
 import { usePermissionSync } from '@/hooks/usePermissionSync';
 
@@ -67,6 +73,37 @@ function SpaceFilledIcon({ className }: { className?: string }) {
   );
 }
 
+function ScheduledOutlineIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect x="3.5" y="5" width="17" height="15.5" rx="3" />
+      <path d="M8 3v3.2M16 3v3.2M3.5 9.5h17" />
+      <path d="m9.2 14.8 1.9 1.9 3.8-4.1" />
+    </svg>
+  );
+}
+
+function ScheduledFilledIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M8 2.25a.9.9 0 0 1 .9.9V4.5h6.2V3.15a.9.9 0 0 1 1.8 0V4.5h.6A3.75 3.75 0 0 1 21.25 8.25v9.25a3.75 3.75 0 0 1-3.75 3.75h-11a3.75 3.75 0 0 1-3.75-3.75V8.25A3.75 3.75 0 0 1 6.5 4.5h.6V3.15a.9.9 0 0 1 .9-.9Zm-3.45 7.5v7.75c0 1.08.87 1.95 1.95 1.95h11c1.08 0 1.95-.87 1.95-1.95V9.75H4.55Zm11.09 2.21a.9.9 0 0 1 .04 1.27l-3.9 4.15a.9.9 0 0 1-1.3.02l-2.05-2.05a.9.9 0 0 1 1.27-1.27l1.39 1.39 3.28-3.47a.9.9 0 0 1 1.27-.04Z"
+      />
+    </svg>
+  );
+}
+
 function BotFilledIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
@@ -84,8 +121,27 @@ export function AppShell() {
   const { currentUser, demoUsers, switchDemoUser, openRoleInNewTab, logout } = useAuthStore();
   const { toggleSidebar, syncViewport } = useLayoutStore();
   const { mode, toggleMode } = useThemeStore();
-  const loadTeams = useTeamStore((s) => s.loadTeams);
+  const { teams, activeTeamId, loadTeams } = useTeamStore();
+  const scheduledByTeam = useScheduledStore((s) => s.byTeam);
   usePermissionSync(currentUser);
+
+  const activeTeam = teams.find((t) => t.id === activeTeamId) ?? teams[0] ?? null;
+  const hasPendingDecisions = (() => {
+    if (!activeTeam || !currentUser) return false;
+    const data = scheduledByTeam[activeTeam.id] ?? createSeedScheduledData(activeTeam.id);
+    const role = getMemberRole(activeTeam, currentUser.id);
+    const visible = new Set(
+      isTeamAdminRole(role)
+        ? activeTeam.projects.map((p) => p.name)
+        : getMemberVisibleProjectNames(activeTeam, currentUser.id),
+    );
+    return data.decisions.some(
+      (d) =>
+        d.status === 'pending' &&
+        (d.projectName === GENERAL_SCOPE_TAG || visible.has(d.projectName)) &&
+        !d.votes.some((v) => v.userId === currentUser.id),
+    );
+  })();
 
   useEffect(() => {
     const onResize = () => syncViewport(window.innerWidth);
@@ -144,6 +200,35 @@ export function AppShell() {
                   <Home className="size-[18px]" />
                 )
               }
+            </NavLink>
+
+            <NavLink
+              to="/scheduled"
+              title="Scheduled"
+              className="relative flex size-9 items-center justify-center rounded-[10px] transition-colors"
+              style={({ isActive }) => ({
+                backgroundColor: isActive ? 'var(--se-rail-active)' : 'transparent',
+                color: isActive ? 'var(--color-text)' : 'var(--color-text-secondary)',
+              })}
+            >
+              {({ isActive }) => (
+                <>
+                  {isActive ? (
+                    <ScheduledFilledIcon className="size-[18px]" />
+                  ) : (
+                    <ScheduledOutlineIcon className="size-[18px]" />
+                  )}
+                  {hasPendingDecisions && (
+                    <span
+                      style={{
+                        backgroundColor: 'var(--se-link-color)',
+                        boxShadow: '0 0 0 2px var(--se-rail-bg)',
+                      }}
+                      className="pointer-events-none absolute top-1.5 right-1.5 size-1.5 rounded-full"
+                    />
+                  )}
+                </>
+              )}
             </NavLink>
 
             <NavLink
