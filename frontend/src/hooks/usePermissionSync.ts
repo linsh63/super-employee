@@ -3,6 +3,7 @@ import { services } from '@/services/registry';
 import { ApiError } from '@/services/api/httpClient';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { clearChatSession, useChatStore } from '@/stores/useChatStore';
+import { clearScheduledSession, useScheduledStore } from '@/stores/useScheduledStore';
 import { clearSpaceSession, useSpaceStore } from '@/stores/useSpaceStore';
 import { useTeamStore } from '@/stores/useTeamStore';
 import type { UserProfile } from '@/types/domain';
@@ -13,7 +14,7 @@ export function usePermissionSync(user: UserProfile | null) {
     if (services.mode !== 'api' || !user) return;
     const userId = user.id;
     let roles = new Map(user.accessibleProjectIds.map(id => [id,user.ownedProjectIds.includes(id) ? 'owner' : 'member']));
-    let accessRevision = user.accessRevision, teamRevision = user.teamRevision, contentRevision = user.contentRevision;
+    let accessRevision = user.accessRevision, teamRevision = user.teamRevision, contentRevision = user.contentRevision, scheduleRevision = user.scheduleRevision;
     let stopped = false, busy = false;
     const refresh = async () => {
       if (stopped || busy || document.hidden) return;
@@ -21,7 +22,7 @@ export function usePermissionSync(user: UserProfile | null) {
       try {
         const authority = services.core.auth.workspaceRevisions
           ? services.core.auth.workspaceRevisions()
-          : Promise.resolve(services.core.auth.accessRevision?.()).then(access => ({access,team:undefined,content:undefined}));
+          : Promise.resolve(services.core.auth.accessRevision?.()).then(access => ({access,team:undefined,content:undefined,schedule:undefined}));
         const [projects,revisions] = await Promise.all([services.core.workspace.listProjects(userId),authority]);
         const currentUser = () => !stopped && useAuthStore.getState().currentUser?.id === userId;
         if (!currentUser()) return;
@@ -30,8 +31,10 @@ export function usePermissionSync(user: UserProfile | null) {
         const rolesChanged = roles.size !== next.size || [...roles].some(([id,role]) => next.get(id) !== role);
         const directoryChanged = revisions.team !== undefined && revisions.team !== teamRevision;
         const contentChanged = revisions.content !== undefined && revisions.content !== contentRevision;
-        if (!sourceChanged && !rolesChanged && !directoryChanged && !contentChanged) {
+        const scheduleChanged = revisions.schedule !== undefined && scheduleRevision !== undefined && revisions.schedule !== scheduleRevision;
+        if (!sourceChanged && !rolesChanged && !directoryChanged && !contentChanged && !scheduleChanged) {
           accessRevision = revisions.access;
+          scheduleRevision = revisions.schedule;
           return;
         }
         const revoked = sourceChanged || [...roles].some(([id,role]) => !next.has(id) || (role === 'owner' && next.get(id) !== 'owner'));
@@ -44,6 +47,7 @@ export function usePermissionSync(user: UserProfile | null) {
           useSpaceStore.setState(target);
           clearChatSession();
           useChatStore.setState({activeSessionId:selection,loadedForUserId:userId,loadedForTeamId:previousTeam});
+          clearScheduledSession();
         }
         if (rolesChanged || sourceChanged || directoryChanged) await useTeamStore.getState().loadTeams(userId);
         if (!currentUser()) return;
@@ -52,18 +56,24 @@ export function usePermissionSync(user: UserProfile | null) {
           await Promise.all([
             useSpaceStore.getState().loadSpace(userId,teamId),
             useChatStore.getState().loadSessions(userId,teamId,{force:true}),
+            useScheduledStore.getState().loadDecisions(teamId,{silent:true}),
           ]);
           if (useChatStore.getState().historyStatus === 'error') throw new Error('Chat permission refresh needs retry');
-        } else if (teamId && contentChanged) {
-          const chat = useChatStore.getState();
-          const pending = chat.sessions?.some(session => session.messages.some(message => message.isPending));
-          if (chat.loadedForUserId === userId && chat.loadedForTeamId === teamId && !pending) {
-            await chat.loadSessions(userId,teamId,{force:true,preserveVisible:true});
-            if (useChatStore.getState().historyStatus === 'error') throw new Error('Chat content refresh needs retry');
+        } else {
+          if (teamId && contentChanged) {
+            const chat = useChatStore.getState();
+            const pending = chat.sessions?.some(session => session.messages.some(message => message.isPending));
+            if (chat.loadedForUserId === userId && chat.loadedForTeamId === teamId && !pending) {
+              await chat.loadSessions(userId,teamId,{force:true,preserveVisible:true});
+              if (useChatStore.getState().historyStatus === 'error') throw new Error('Chat content refresh needs retry');
+            }
+          }
+          if (teamId && (scheduleChanged || rolesChanged || directoryChanged)) {
+            await useScheduledStore.getState().loadDecisions(teamId,{silent:true});
           }
         }
         if (!currentUser()) return;
-        roles = next; accessRevision = revisions.access; teamRevision = revisions.team;
+        roles = next; accessRevision = revisions.access; teamRevision = revisions.team; scheduleRevision = revisions.schedule;
         if (!useChatStore.getState().sessions?.some(session => session.messages.some(message => message.isPending))) {
           contentRevision = revisions.content;
         }
@@ -72,7 +82,7 @@ export function usePermissionSync(user: UserProfile | null) {
           accessibleProjectIds:projects.map(project => project.id),
           ownedProjectIds:projects.filter(project => project.role === 'owner').map(project => project.id),
           roleType:projects.some(project => project.role === 'owner') ? 'project_owner' : projects.length ? 'project_member' : 'new_hire',
-          accessRevision,teamRevision,contentRevision,
+          accessRevision,teamRevision,contentRevision,scheduleRevision,
         }});
       } catch (error) {
         if (!stopped && useAuthStore.getState().currentUser?.id === userId && error instanceof ApiError && error.status === 401) {

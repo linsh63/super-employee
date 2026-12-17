@@ -33,6 +33,7 @@ import {
 import { Input } from '@openai/apps-sdk-ui/components/Input';
 import { Menu } from '@openai/apps-sdk-ui/components/Menu';
 import { TeamSwitcherMenu } from '@/components/team/TeamSwitcherMenu';
+import { services } from '@/services/registry';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
 import {
@@ -41,6 +42,7 @@ import {
   formatFrequencyDetail,
   formatIntervalLabel,
   formatScheduledLabel,
+  getMyDecisionChoice,
   useScheduledStore,
   type UpsertScheduledTaskInput,
 } from '@/stores/useScheduledStore';
@@ -332,14 +334,19 @@ export function ScheduledPage() {
   const { teams, activeTeamId, loadedForUserId, loadTeams } = useTeamStore();
   const {
     byTeam,
+    decisionsLoadingByTeam,
+    decisionsLoadedByTeam,
+    decisionsErrorByTeam,
+    votingIds,
     ensureTeamSeed,
+    loadDecisions,
     voteDecision,
-    withdrawDecisionVote,
     createTask,
     updateTask,
     toggleTaskStatus,
     deleteTask,
   } = useScheduledStore();
+  const isDecisionsApi = services.mode === 'api' && Boolean(services.core.scheduled);
   const {
     isNarrow,
     desktopSidebarOpen,
@@ -408,11 +415,15 @@ export function ScheduledPage() {
     () => teams.find((t) => t.id === activeTeamId) ?? teams[0] ?? null,
     [teams, activeTeamId],
   );
-  const teamKey = activeTeam?.id ?? 'team-ecommerce-demo';
+  const teamKey = activeTeam?.id ?? (isDecisionsApi ? '' : 'team-ecommerce-demo');
 
   useEffect(() => {
+    if (!teamKey) return;
     ensureTeamSeed(teamKey);
-  }, [teamKey, ensureTeamSeed]);
+    if (isDecisionsApi) {
+      void loadDecisions(teamKey);
+    }
+  }, [teamKey, ensureTeamSeed, isDecisionsApi, loadDecisions]);
 
   useEffect(() => {
     setSelectedProject(null);
@@ -426,10 +437,16 @@ export function ScheduledPage() {
     return () => window.clearTimeout(timer);
   }, [toastNotice]);
 
-  const teamData = useMemo(
-    () => byTeam[teamKey] ?? createSeedScheduledData(teamKey),
-    [byTeam, teamKey],
-  );
+  const teamData = useMemo(() => {
+    if (!teamKey) return { decisions: [], tasks: [] };
+    if (byTeam[teamKey]) return byTeam[teamKey];
+    const seed = createSeedScheduledData(teamKey);
+    return isDecisionsApi ? { decisions: [], tasks: seed.tasks } : seed;
+  }, [byTeam, teamKey, isDecisionsApi]);
+
+  const decisionsLoading = Boolean(teamKey && decisionsLoadingByTeam[teamKey]);
+  const decisionsLoaded = Boolean(teamKey && decisionsLoadedByTeam[teamKey]);
+  const decisionsError = teamKey ? decisionsErrorByTeam[teamKey] ?? null : null;
 
   const visibleProjectNames = useMemo(() => {
     if (!activeTeam || !currentUser) return [];
@@ -442,10 +459,12 @@ export function ScheduledPage() {
 
   const visibleDecisions = useMemo(() => {
     if (!activeTeam || !currentUser) return [];
+    // API 模式下后端已严格按当前登录成员的真实项目/来源读权过滤，前端不再二次丢弃
+    if (isDecisionsApi) return teamData.decisions;
     return teamData.decisions.filter(
       (d) => d.projectName === GENERAL_SCOPE_TAG || visibleProjectSet.has(d.projectName),
     );
-  }, [activeTeam, currentUser, teamData.decisions, visibleProjectSet]);
+  }, [activeTeam, currentUser, isDecisionsApi, teamData.decisions, visibleProjectSet]);
 
   const visibleTasks = useMemo(() => {
     if (!activeTeam || !currentUser) return [];
@@ -516,8 +535,8 @@ export function ScheduledPage() {
     [activeTeam, currentUser],
   );
 
-  const handleVote = (decision: ScheduledDecision, choice: 'approve' | 'reject') => {
-    if (!currentUser) return;
+  const handleVote = async (decision: ScheduledDecision, choice: 'approve' | 'reject') => {
+    if (!currentUser || !teamKey) return;
     const prevStatus = decision.status;
     const voter = {
       userId: currentUser.id,
@@ -525,15 +544,20 @@ export function ScheduledPage() {
       avatarText: currentMember?.avatarText ?? currentUser.avatarText,
       avatarColor: currentMember?.avatarColor ?? resolveVoterAvatarColor(currentUser.avatarTone),
     };
-    voteDecision(teamKey, decision.id, voter, choice);
-
-    const updated = useScheduledStore
-      .getState()
-      .byTeam[teamKey]?.decisions.find((d) => d.id === decision.id);
+    const outcome = await voteDecision(teamKey, decision.id, voter, choice);
+    if (outcome.error) {
+      setToastNotice({ text: outcome.error });
+      return;
+    }
+    const updated = outcome.decision;
     if (updated && prevStatus === 'pending' && updated.status !== 'pending') {
       const passed = updated.status === 'approved';
       setToastNotice({
-        text: passed ? '已通过，已归入「已处理」' : '未通过，已归入「已处理」',
+        text: passed
+          ? '已通过，已归入「已处理」'
+          : updated.status === 'rejected'
+            ? '未通过，已归入「已处理」'
+            : '已归入「已处理」',
         actionLabel: '查看',
         onAction: () => {
           setActiveDecisionId(null);
@@ -879,9 +903,8 @@ export function ScheduledPage() {
         {section === 'decisions' && activeDecision ? (
           (() => {
             const stats = countDecisionVotes(activeDecision);
-            const myVote = currentUser
-              ? activeDecision.votes.find((v) => v.userId === currentUser.id) ?? null
-              : null;
+            const myChoice = getMyDecisionChoice(activeDecision, currentUser?.id);
+            const isVoting = Boolean(votingIds[activeDecision.id]);
             return (
               <div className="flex h-full flex-col">
                 <header
@@ -927,7 +950,9 @@ export function ScheduledPage() {
                       ? '已通过'
                       : activeDecision.status === 'rejected'
                         ? '未通过'
-                        : '待处理'}
+                        : activeDecision.status === 'superseded'
+                          ? '已失效'
+                          : '待处理'}
                   </span>
                 </header>
 
@@ -940,7 +965,11 @@ export function ScheduledPage() {
                           style={{ backgroundColor: 'var(--se-row-active)' }}
                           className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-secondary"
                         >
-                          <Folder className="size-[11px]" />
+                          {activeDecision.projectName === GENERAL_SCOPE_TAG ? (
+                            <Globe className="size-[11px]" />
+                          ) : (
+                            <Folder className="size-[11px]" />
+                          )}
                           <span>{activeDecision.projectName}</span>
                         </span>
                         <span>·</span>
@@ -951,9 +980,11 @@ export function ScheduledPage() {
                       <h2 className="mt-3 text-[20px] font-semibold leading-snug text-primary">
                         {activeDecision.title}
                       </h2>
-                      <p className="mt-2.5 text-[14px] leading-[1.7] text-secondary">
-                        {activeDecision.summary}
-                      </p>
+                      {activeDecision.summary && (
+                        <p className="mt-2.5 text-[14px] leading-[1.7] text-secondary">
+                          {activeDecision.summary}
+                        </p>
+                      )}
                     </div>
 
                     {/* 表决操作区 */}
@@ -976,38 +1007,42 @@ export function ScheduledPage() {
                           )}
                         </div>
 
-                        <div className="flex items-center gap-2">
-                          <Button
-                            variant={myVote?.choice === 'approve' ? 'solid' : 'soft'}
-                            color={myVote?.choice === 'approve' ? 'primary' : 'secondary'}
-                            size="sm"
-                            pill={false}
-                            className="rounded-lg"
-                            onClick={() => handleVote(activeDecision, 'approve')}
-                          >
-                            {myVote?.choice === 'approve' ? (
-                              <ThumbUpFilled className="size-[14px]" />
-                            ) : (
-                              <ThumbUp className="size-[14px]" />
-                            )}
-                            <span>{myVote?.choice === 'approve' ? '已赞成' : '赞成'}</span>
-                          </Button>
-                          <Button
-                            variant={myVote?.choice === 'reject' ? 'solid' : 'soft'}
-                            color={myVote?.choice === 'reject' ? 'danger' : 'secondary'}
-                            size="sm"
-                            pill={false}
-                            className="rounded-lg"
-                            onClick={() => handleVote(activeDecision, 'reject')}
-                          >
-                            {myVote?.choice === 'reject' ? (
-                              <ThumbDownFilled className="size-[14px]" />
-                            ) : (
-                              <ThumbDown className="size-[14px]" />
-                            )}
-                            <span>{myVote?.choice === 'reject' ? '已反对' : '反对'}</span>
-                          </Button>
-                        </div>
+                        {activeDecision.status === 'pending' && (
+                          <div className="flex items-center gap-2">
+                            <Button
+                              variant={myChoice === 'approve' ? 'solid' : 'soft'}
+                              color={myChoice === 'approve' ? 'primary' : 'secondary'}
+                              size="sm"
+                              pill={false}
+                              disabled={isVoting}
+                              className="rounded-lg"
+                              onClick={() => void handleVote(activeDecision, 'approve')}
+                            >
+                              {myChoice === 'approve' ? (
+                                <ThumbUpFilled className="size-[14px]" />
+                              ) : (
+                                <ThumbUp className="size-[14px]" />
+                              )}
+                              <span>{myChoice === 'approve' ? '已赞成' : '赞成'}</span>
+                            </Button>
+                            <Button
+                              variant={myChoice === 'reject' ? 'solid' : 'soft'}
+                              color={myChoice === 'reject' ? 'danger' : 'secondary'}
+                              size="sm"
+                              pill={false}
+                              disabled={isVoting}
+                              className="rounded-lg"
+                              onClick={() => void handleVote(activeDecision, 'reject')}
+                            >
+                              {myChoice === 'reject' ? (
+                                <ThumbDownFilled className="size-[14px]" />
+                              ) : (
+                                <ThumbDown className="size-[14px]" />
+                              )}
+                              <span>{myChoice === 'reject' ? '已反对' : '反对'}</span>
+                            </Button>
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -1446,7 +1481,31 @@ export function ScheduledPage() {
                   </div>
                 </div>
 
-                {displayedDecisions.length === 0 ? (
+                {isDecisionsApi && decisionsLoading && !decisionsLoaded ? (
+                  <div
+                    style={{ borderColor: 'var(--se-divider)' }}
+                    className="mt-6 rounded-[16px] border border-dashed py-14 text-center"
+                  >
+                    <p className="text-[14px] text-tertiary">正在加载决议事项…</p>
+                  </div>
+                ) : isDecisionsApi && decisionsError && displayedDecisions.length === 0 ? (
+                  <div
+                    style={{ borderColor: 'var(--se-divider)' }}
+                    className="mt-6 rounded-[16px] border border-dashed py-14 text-center"
+                  >
+                    <p className="text-[14px] text-secondary">{decisionsError}</p>
+                    <Button
+                      variant="soft"
+                      color="secondary"
+                      size="sm"
+                      pill={false}
+                      className="mt-3 rounded-lg"
+                      onClick={() => teamKey && void loadDecisions(teamKey)}
+                    >
+                      重新加载
+                    </Button>
+                  </div>
+                ) : displayedDecisions.length === 0 ? (
                   <div
                     style={{ borderColor: 'var(--se-divider)' }}
                     className="mt-6 rounded-[16px] border border-dashed py-14 text-center"
@@ -1459,9 +1518,8 @@ export function ScheduledPage() {
                   <div>
                     {displayedDecisions.map((decision) => {
                       const stats = countDecisionVotes(decision);
-                      const myVote = currentUser
-                        ? decision.votes.find((v) => v.userId === currentUser.id) ?? null
-                        : null;
+                      const myChoice = getMyDecisionChoice(decision, currentUser?.id);
+                      const isVoting = Boolean(votingIds[decision.id]);
                       const isMenuOpen = openRowMenuId === `dec:${decision.id}`;
                       return (
                         <div
@@ -1534,34 +1592,36 @@ export function ScheduledPage() {
                             {decision.status === 'pending' ? (
                               <>
                                 <Button
-                                  variant={myVote?.choice === 'approve' ? 'solid' : 'soft'}
-                                  color={myVote?.choice === 'approve' ? 'primary' : 'secondary'}
+                                  variant={myChoice === 'approve' ? 'solid' : 'soft'}
+                                  color={myChoice === 'approve' ? 'primary' : 'secondary'}
                                   size="xs"
                                   pill={false}
+                                  disabled={isVoting}
                                   className="rounded-lg"
-                                  onClick={() => handleVote(decision, 'approve')}
+                                  onClick={() => void handleVote(decision, 'approve')}
                                 >
-                                  {myVote?.choice === 'approve' ? (
+                                  {myChoice === 'approve' ? (
                                     <ThumbUpFilled className="size-[13px]" />
                                   ) : (
                                     <ThumbUp className="size-[13px]" />
                                   )}
-                                  <span>{myVote?.choice === 'approve' ? '已赞成' : '赞成'}</span>
+                                  <span>{myChoice === 'approve' ? '已赞成' : '赞成'}</span>
                                 </Button>
                                 <Button
-                                  variant={myVote?.choice === 'reject' ? 'solid' : 'soft'}
-                                  color={myVote?.choice === 'reject' ? 'danger' : 'secondary'}
+                                  variant={myChoice === 'reject' ? 'solid' : 'soft'}
+                                  color={myChoice === 'reject' ? 'danger' : 'secondary'}
                                   size="xs"
                                   pill={false}
+                                  disabled={isVoting}
                                   className="rounded-lg"
-                                  onClick={() => handleVote(decision, 'reject')}
+                                  onClick={() => void handleVote(decision, 'reject')}
                                 >
-                                  {myVote?.choice === 'reject' ? (
+                                  {myChoice === 'reject' ? (
                                     <ThumbDownFilled className="size-[13px]" />
                                   ) : (
                                     <ThumbDown className="size-[13px]" />
                                   )}
-                                  <span>{myVote?.choice === 'reject' ? '已反对' : '反对'}</span>
+                                  <span>{myChoice === 'reject' ? '已反对' : '反对'}</span>
                                 </Button>
                               </>
                             ) : (
@@ -1571,15 +1631,23 @@ export function ScheduledPage() {
                                     backgroundColor:
                                       decision.status === 'approved'
                                         ? 'var(--se-tl-green-bg)'
-                                        : 'var(--se-tl-coral-bg)',
+                                        : decision.status === 'rejected'
+                                          ? 'var(--se-tl-coral-bg)'
+                                          : 'var(--se-row-active)',
                                     color:
                                       decision.status === 'approved'
                                         ? 'var(--se-tl-green-accent)'
-                                        : 'var(--se-tl-coral-accent)',
+                                        : decision.status === 'rejected'
+                                          ? 'var(--se-tl-coral-accent)'
+                                          : 'var(--color-text-secondary)',
                                   }}
                                   className="rounded-full px-2.5 py-0.5 text-[12px] font-medium"
                                 >
-                                  {decision.status === 'approved' ? '已通过' : '未通过'}
+                                  {decision.status === 'approved'
+                                    ? '已通过'
+                                    : decision.status === 'rejected'
+                                      ? '未通过'
+                                      : '已失效'}
                                 </span>
                                 <div
                                   className={`shrink-0 transition-opacity ${
@@ -1614,15 +1682,6 @@ export function ScheduledPage() {
                                       <Menu.Item onSelect={() => setActiveDecisionId(decision.id)}>
                                         <span className="text-[13px]">查看详情</span>
                                       </Menu.Item>
-                                      {myVote && currentUser && (
-                                        <Menu.Item
-                                          onSelect={() =>
-                                            withdrawDecisionVote(teamKey, decision.id, currentUser.id)
-                                          }
-                                        >
-                                          <span className="text-[13px]">撤回我的表态</span>
-                                        </Menu.Item>
-                                      )}
                                     </Menu.Content>
                                   </Menu>
                                 </div>

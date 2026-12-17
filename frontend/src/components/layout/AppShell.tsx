@@ -15,9 +15,14 @@ import {
   Sun,
 } from '@openai/apps-sdk-ui/components/Icon';
 import { Menu } from '@openai/apps-sdk-ui/components/Menu';
+import { services } from '@/services/registry';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
-import { createSeedScheduledData, useScheduledStore } from '@/stores/useScheduledStore';
+import {
+  createSeedScheduledData,
+  getMyDecisionChoice,
+  useScheduledStore,
+} from '@/stores/useScheduledStore';
 import { GENERAL_SCOPE_TAG, useSpaceStore } from '@/stores/useSpaceStore';
 import {
   getMemberRole,
@@ -123,23 +128,39 @@ export function AppShell() {
   const { mode, toggleMode } = useThemeStore();
   const { teams, activeTeamId, loadTeams } = useTeamStore();
   const scheduledByTeam = useScheduledStore((s) => s.byTeam);
+  const loadDecisions = useScheduledStore((s) => s.loadDecisions);
   usePermissionSync(currentUser);
 
   const activeTeam = teams.find((t) => t.id === activeTeamId) ?? teams[0] ?? null;
+  const isDecisionsApi = services.mode === 'api' && Boolean(services.core.scheduled);
+
+  useEffect(() => {
+    if (isDecisionsApi && currentUser?.id && activeTeam?.id) {
+      void loadDecisions(activeTeam.id, { silent: true });
+    }
+  }, [isDecisionsApi, currentUser?.id, activeTeam?.id, loadDecisions]);
+
   const hasPendingDecisions = (() => {
     if (!activeTeam || !currentUser) return false;
-    const data = scheduledByTeam[activeTeam.id] ?? createSeedScheduledData(activeTeam.id);
+    const decisions = isDecisionsApi
+      ? (scheduledByTeam[activeTeam.id]?.decisions ?? [])
+      : (scheduledByTeam[activeTeam.id] ?? createSeedScheduledData(activeTeam.id)).decisions;
+    if (isDecisionsApi) {
+      return decisions.some(
+        (d) => d.status === 'pending' && getMyDecisionChoice(d, currentUser.id) === null,
+      );
+    }
     const role = getMemberRole(activeTeam, currentUser.id);
     const visible = new Set(
       isTeamAdminRole(role)
         ? activeTeam.projects.map((p) => p.name)
         : getMemberVisibleProjectNames(activeTeam, currentUser.id),
     );
-    return data.decisions.some(
+    return decisions.some(
       (d) =>
         d.status === 'pending' &&
         (d.projectName === GENERAL_SCOPE_TAG || visible.has(d.projectName)) &&
-        !d.votes.some((v) => v.userId === currentUser.id),
+        getMyDecisionChoice(d, currentUser.id) === null,
     );
   })();
 

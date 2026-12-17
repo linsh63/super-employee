@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { services } from '@/services/registry';
 import { clearTeamSession } from '@/stores/useTeamStore';
 import { clearChatSession } from '@/stores/useChatStore';
+import { clearScheduledSession } from '@/stores/useScheduledStore';
 import { useAsyncTaskStore } from '@/stores/useAsyncTaskStore';
 import type { UserProfile } from '@/types/domain';
 
@@ -38,7 +39,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   async switchDemoUser(userId: string) {
     const session = await services.core.auth.switchDemoUser(userId);
-    clearTeamSession(); clearChatSession();
+    clearTeamSession(); clearChatSession(); clearScheduledSession();
     useAsyncTaskStore.setState(useAsyncTaskStore.getInitialState());
     set({
       token: session.token,
@@ -50,6 +51,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     const session = await services.core.auth.loginWithCredentials(username, password);
     clearTeamSession();
     clearChatSession();
+    clearScheduledSession();
     useAsyncTaskStore.setState(useAsyncTaskStore.getInitialState());
     set({
       initialized: true,
@@ -70,6 +72,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     } finally {
       clearTeamSession();
       clearChatSession();
+      clearScheduledSession();
       useAsyncTaskStore.setState(useAsyncTaskStore.getInitialState());
       set({ token: null, currentUser: null });
     }

@@ -13,6 +13,7 @@ export interface UserProfile {
   accessRevision?: number;
   teamRevision?: number;
   contentRevision?: number;
+  scheduleRevision?: number;
 }
 
 export interface AuthSession {
@@ -441,7 +442,7 @@ export interface SpaceItem {
 
 /** Scheduled 模块：机器人自动识别的项目待决议事项（赞同 - 反对 >= approvalThreshold 自动通过） */
 export type ScheduledDecisionChoice = 'approve' | 'reject';
-export type ScheduledDecisionStatus = 'pending' | 'approved' | 'rejected';
+export type ScheduledDecisionStatus = 'pending' | 'approved' | 'rejected' | 'superseded';
 export type ScheduledDecisionSourceKind = 'group_chat' | 'meeting' | 'document';
 
 export interface ScheduledDecisionVote {
@@ -471,6 +472,17 @@ export interface ScheduledDecision {
   votes: ScheduledDecisionVote[];
   createdAt: string;
   resolvedAt?: string;
+  /** 以下字段在真实后端 API 模式下填充 */
+  contentDigest?: string;
+  sourceId?: string;
+  agreeCount?: number;
+  opposeCount?: number;
+  netVotes?: number;
+  myVote?: ScheduledDecisionChoice | null;
+  evidenceCount?: number;
+  candidateStatus?: string | null;
+  candidateIndexed?: boolean;
+  publishedSourceId?: string | null;
 }
 
 /** Scheduled 模块：成员配置的定时任务（定时提醒 / 定时周报 / 变更监测 / 自定义） */

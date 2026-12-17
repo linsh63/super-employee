@@ -10,6 +10,8 @@ import type {
   PendingDecision,
   ProjectDataSource,
   ProjectSpace,
+  ScheduledDecision,
+  ScheduledDecisionChoice,
   SpaceItem,
   SpaceTagGroups,
   SpaceTagScope,
@@ -24,7 +26,7 @@ import type {
  * 后续对接 Python FastAPI 后端时，仅替换此契约对应的 ApiService 实现即可，UI 组件零改动。
  */
 export interface IAuthService {
-  workspaceRevisions?(): Promise<{ access: number; team: number; content: number }>;
+  workspaceRevisions?(): Promise<{ access: number; team: number; content: number; schedule?: number }>;
   accessRevision?(): Promise<number>;
   listDemoUsers(): Promise<UserProfile[]>;
   bootstrapSession(preferredRoleId?: string): Promise<AuthSession | null>;
@@ -195,6 +197,20 @@ export interface ISpaceService {
   deleteItem(itemId: string): Promise<void>;
 }
 
+export interface IScheduledService {
+  listDecisions(teamId: string): Promise<ScheduledDecision[]>;
+  getDecision(reviewId: string): Promise<ScheduledDecision>;
+  voteDecision(
+    reviewId: string,
+    choice: ScheduledDecisionChoice,
+    contentDigest: string,
+  ): Promise<ScheduledDecision>;
+  withdrawDecisionVote(
+    reviewId: string,
+    contentDigest?: string,
+  ): Promise<ScheduledDecision>;
+}
+
 export interface ICoreServices {
   auth: IAuthService;
   workspace: IWorkspaceService;
@@ -205,4 +221,5 @@ export interface ICoreServices {
   documents: IDocumentService;
   meetings: IMeetingService;
   space: ISpaceService;
+  scheduled?: IScheduledService;
 }

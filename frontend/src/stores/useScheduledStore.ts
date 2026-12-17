@@ -1,4 +1,7 @@
 import { create } from 'zustand';
+import { ApiError } from '@/services/api/httpClient';
+import { describeScheduledApiError } from '@/services/api/scheduledApi';
+import { services } from '@/services/registry';
 import type {
   ScheduledDecision,
   ScheduledDecisionChoice,
@@ -164,17 +167,33 @@ export function computeNextRunLabel(
   }
 }
 
-export function countDecisionVotes(decision: Pick<ScheduledDecision, 'votes' | 'approvalThreshold'>) {
+export function countDecisionVotes(
+  decision: Pick<ScheduledDecision, 'votes' | 'approvalThreshold' | 'agreeCount' | 'opposeCount' | 'netVotes'>,
+) {
   let approveCount = 0;
   let rejectCount = 0;
-  for (const v of decision.votes) {
-    if (v.choice === 'approve') approveCount += 1;
-    else rejectCount += 1;
+  if (typeof decision.agreeCount === 'number' && typeof decision.opposeCount === 'number') {
+    approveCount = decision.agreeCount;
+    rejectCount = decision.opposeCount;
+  } else {
+    for (const v of decision.votes) {
+      if (v.choice === 'approve') approveCount += 1;
+      else rejectCount += 1;
+    }
   }
   const threshold = decision.approvalThreshold || DEFAULT_APPROVAL_THRESHOLD;
-  const netScore = approveCount - rejectCount;
+  const netScore = typeof decision.netVotes === 'number' ? decision.netVotes : approveCount - rejectCount;
   const remainingToApprove = Math.max(0, threshold - netScore);
   return { approveCount, rejectCount, netScore, threshold, remainingToApprove };
+}
+
+export function getMyDecisionChoice(
+  decision: Pick<ScheduledDecision, 'votes' | 'myVote'>,
+  userId?: string | null,
+): ScheduledDecisionChoice | null {
+  if (decision.myVote !== undefined) return decision.myVote;
+  if (!userId) return null;
+  return decision.votes.find((v) => v.userId === userId)?.choice ?? null;
 }
 
 export function evaluateDecisionStatus(
@@ -537,17 +556,23 @@ export function createSeedScheduledData(teamId: string): ScheduledTeamData {
   };
 }
 
+function isDecisionsApiMode(): boolean {
+  return services.mode === 'api' && Boolean(services.core.scheduled);
+}
+
 function readStoredData(): Record<string, ScheduledTeamData> {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, Partial<ScheduledTeamData>>;
     const normalized: Record<string, ScheduledTeamData> = {};
+    const apiMode = isDecisionsApiMode();
     for (const [key, value] of Object.entries(parsed)) {
       if (!value || typeof value !== 'object') continue;
-      if (Array.isArray(value.decisions) && Array.isArray(value.tasks)) {
+      if (Array.isArray(value.tasks)) {
         normalized[key] = {
-          decisions: value.decisions,
+          // API 模式下严禁把 localStorage 里的历史决议带入真实登录会话，避免跨账号串台
+          decisions: apiMode ? [] : (Array.isArray(value.decisions) ? value.decisions : []),
           tasks: value.tasks,
         };
       }
@@ -560,7 +585,12 @@ function readStoredData(): Record<string, ScheduledTeamData> {
 
 function writeStoredData(byTeam: Record<string, ScheduledTeamData>) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(byTeam));
+    const apiMode = isDecisionsApiMode();
+    const payload: Record<string, ScheduledTeamData> = {};
+    for (const [key, value] of Object.entries(byTeam)) {
+      payload[key] = apiMode ? { decisions: [], tasks: value.tasks } : value;
+    }
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
   } catch {
     // ignore storage errors
   }
@@ -573,16 +603,33 @@ interface VoterInfo {
   avatarColor: TeamMember['avatarColor'];
 }
 
+export interface VoteDecisionOutcome {
+  decision: ScheduledDecision | null;
+  error?: string;
+}
+
+let decisionsSessionEpoch = 0;
+const decisionRequestSeq = new Map<string, number>();
+
 interface ScheduledState {
   byTeam: Record<string, ScheduledTeamData>;
+  decisionsLoadingByTeam: Record<string, boolean>;
+  decisionsLoadedByTeam: Record<string, boolean>;
+  decisionsErrorByTeam: Record<string, string | null>;
+  votingIds: Record<string, boolean>;
   ensureTeamSeed: (teamId: string) => void;
+  loadDecisions: (teamId: string, options?: { silent?: boolean }) => Promise<void>;
   voteDecision: (
     teamId: string,
     decisionId: string,
     voter: VoterInfo,
     choice: ScheduledDecisionChoice,
-  ) => void;
-  withdrawDecisionVote: (teamId: string, decisionId: string, userId: string) => void;
+  ) => Promise<VoteDecisionOutcome>;
+  withdrawDecisionVote: (
+    teamId: string,
+    decisionId: string,
+    userId: string,
+  ) => Promise<VoteDecisionOutcome>;
   createTask: (
     teamId: string,
     input: UpsertScheduledTaskInput,
@@ -595,28 +642,153 @@ interface ScheduledState {
 }
 
 function getOrSeed(byTeam: Record<string, ScheduledTeamData>, teamId: string): ScheduledTeamData {
-  return byTeam[teamId] ?? createSeedScheduledData(teamId);
+  if (byTeam[teamId]) return byTeam[teamId];
+  const seed = createSeedScheduledData(teamId);
+  return isDecisionsApiMode() ? { decisions: [], tasks: seed.tasks } : seed;
+}
+
+export function clearScheduledSession() {
+  decisionsSessionEpoch += 1;
+  decisionRequestSeq.clear();
+  if (!isDecisionsApiMode()) return;
+  useScheduledStore.setState((state) => {
+    const nextByTeam: Record<string, ScheduledTeamData> = {};
+    for (const [key, value] of Object.entries(state.byTeam)) {
+      nextByTeam[key] = { decisions: [], tasks: value.tasks };
+    }
+    return {
+      byTeam: nextByTeam,
+      decisionsLoadingByTeam: {},
+      decisionsLoadedByTeam: {},
+      decisionsErrorByTeam: {},
+      votingIds: {},
+    };
+  });
 }
 
 export const useScheduledStore = create<ScheduledState>((set, get) => ({
   byTeam: readStoredData(),
+  decisionsLoadingByTeam: {},
+  decisionsLoadedByTeam: {},
+  decisionsErrorByTeam: {},
+  votingIds: {},
 
   ensureTeamSeed(teamId) {
     if (!teamId || get().byTeam[teamId]) return;
     set((state) => {
       if (state.byTeam[teamId]) return state;
-      const next = { ...state.byTeam, [teamId]: createSeedScheduledData(teamId) };
+      const seed = createSeedScheduledData(teamId);
+      const teamData = isDecisionsApiMode() ? { decisions: [], tasks: seed.tasks } : seed;
+      const next = { ...state.byTeam, [teamId]: teamData };
       writeStoredData(next);
       return { byTeam: next };
     });
   },
 
-  voteDecision(teamId, decisionId, voter, choice) {
+  async loadDecisions(teamId, options) {
+    if (!teamId || !isDecisionsApiMode() || !services.core.scheduled) return;
+    const epoch = decisionsSessionEpoch;
+    const seq = (decisionRequestSeq.get(teamId) ?? 0) + 1;
+    decisionRequestSeq.set(teamId, seq);
+    if (!options?.silent) {
+      set((state) => ({
+        decisionsLoadingByTeam: { ...state.decisionsLoadingByTeam, [teamId]: true },
+        decisionsErrorByTeam: { ...state.decisionsErrorByTeam, [teamId]: null },
+      }));
+    }
+    try {
+      const decisions = await services.core.scheduled.listDecisions(teamId);
+      if (epoch !== decisionsSessionEpoch || decisionRequestSeq.get(teamId) !== seq) return;
+      set((state) => {
+        const current = getOrSeed(state.byTeam, teamId);
+        return {
+          byTeam: { ...state.byTeam, [teamId]: { ...current, decisions } },
+          decisionsLoadingByTeam: { ...state.decisionsLoadingByTeam, [teamId]: false },
+          decisionsLoadedByTeam: { ...state.decisionsLoadedByTeam, [teamId]: true },
+          decisionsErrorByTeam: { ...state.decisionsErrorByTeam, [teamId]: null },
+        };
+      });
+    } catch (error) {
+      if (epoch !== decisionsSessionEpoch || decisionRequestSeq.get(teamId) !== seq) return;
+      if (error instanceof ApiError && error.status === 404) {
+        set((state) => {
+          const current = getOrSeed(state.byTeam, teamId);
+          return {
+            byTeam: { ...state.byTeam, [teamId]: { ...current, decisions: [] } },
+            decisionsLoadingByTeam: { ...state.decisionsLoadingByTeam, [teamId]: false },
+            decisionsLoadedByTeam: { ...state.decisionsLoadedByTeam, [teamId]: true },
+            decisionsErrorByTeam: { ...state.decisionsErrorByTeam, [teamId]: null },
+          };
+        });
+        return;
+      }
+      set((state) => ({
+        decisionsLoadingByTeam: { ...state.decisionsLoadingByTeam, [teamId]: false },
+        decisionsErrorByTeam: {
+          ...state.decisionsErrorByTeam,
+          [teamId]: describeScheduledApiError(error).message,
+        },
+      }));
+    }
+  },
+
+  async voteDecision(teamId, decisionId, voter, choice) {
+    if (isDecisionsApiMode() && services.core.scheduled) {
+      const state = get();
+      if (state.votingIds[decisionId]) return { decision: null };
+      const current = state.byTeam[teamId]?.decisions.find((d) => d.id === decisionId) ?? null;
+      if (!current) return { decision: null, error: '该决议事项不存在或已刷新' };
+      if (current.status !== 'pending') {
+        return { decision: current, error: '该决议已完成并锁定，无法修改表态' };
+      }
+      const myChoice = getMyDecisionChoice(current, voter.userId);
+      if (myChoice === choice) {
+        return get().withdrawDecisionVote(teamId, decisionId, voter.userId);
+      }
+      const digest = current.contentDigest;
+      if (!digest) {
+        void get().loadDecisions(teamId, { silent: true });
+        return { decision: null, error: '审单摘要缺失，正在刷新列表' };
+      }
+      const epoch = decisionsSessionEpoch;
+      set((s) => ({ votingIds: { ...s.votingIds, [decisionId]: true } }));
+      try {
+        const updated = await services.core.scheduled.voteDecision(decisionId, choice, digest);
+        if (epoch !== decisionsSessionEpoch) return { decision: null };
+        set((s) => {
+          const teamEntry = getOrSeed(s.byTeam, teamId);
+          const exists = teamEntry.decisions.some((d) => d.id === updated.id);
+          const decisions = exists
+            ? teamEntry.decisions.map((d) => (d.id === updated.id ? updated : d))
+            : [updated, ...teamEntry.decisions];
+          return {
+            byTeam: { ...s.byTeam, [teamId]: { ...teamEntry, decisions } },
+          };
+        });
+        return { decision: updated };
+      } catch (error) {
+        const { message, shouldReload } = describeScheduledApiError(error);
+        if (shouldReload) void get().loadDecisions(teamId, { silent: true });
+        return { decision: null, error: message };
+      } finally {
+        set((s) => {
+          const next = { ...s.votingIds };
+          delete next[decisionId];
+          return { votingIds: next };
+        });
+      }
+    }
+
+    let updatedItem: ScheduledDecision | null = null;
     set((state) => {
       const current = getOrSeed(state.byTeam, teamId);
       const stamp = nowStamp();
       const decisions = current.decisions.map((item) => {
         if (item.id !== decisionId) return item;
+        if (item.status !== 'pending') {
+          updatedItem = item;
+          return item;
+        }
         const existing = item.votes.find((v) => v.userId === voter.userId);
         // 再次点击当前已选表态则撤销；点击另一项则切换
         const nextVotes: ScheduledDecisionVote[] =
@@ -634,37 +806,81 @@ export const useScheduledStore = create<ScheduledState>((set, get) => ({
                 },
               ];
         const nextStatus = evaluateDecisionStatus(nextVotes, item.approvalThreshold);
-        return {
+        updatedItem = {
           ...item,
           votes: nextVotes,
           status: nextStatus,
           resolvedAt: nextStatus === 'pending' ? undefined : (item.resolvedAt ?? stamp),
         };
+        return updatedItem;
       });
       const next = { ...state.byTeam, [teamId]: { ...current, decisions } };
       writeStoredData(next);
       return { byTeam: next };
     });
+    return { decision: updatedItem };
   },
 
-  withdrawDecisionVote(teamId, decisionId, userId) {
+  async withdrawDecisionVote(teamId, decisionId, userId) {
+    if (isDecisionsApiMode() && services.core.scheduled) {
+      const state = get();
+      if (state.votingIds[decisionId]) return { decision: null };
+      const current = state.byTeam[teamId]?.decisions.find((d) => d.id === decisionId) ?? null;
+      if (!current) return { decision: null, error: '该决议事项不存在或已刷新' };
+      if (current.status !== 'pending') {
+        return { decision: current, error: '该决议已完成并锁定，无法撤销表态' };
+      }
+      const epoch = decisionsSessionEpoch;
+      set((s) => ({ votingIds: { ...s.votingIds, [decisionId]: true } }));
+      try {
+        const updated = await services.core.scheduled.withdrawDecisionVote(
+          decisionId,
+          current.contentDigest,
+        );
+        if (epoch !== decisionsSessionEpoch) return { decision: null };
+        set((s) => {
+          const teamEntry = getOrSeed(s.byTeam, teamId);
+          const decisions = teamEntry.decisions.map((d) => (d.id === updated.id ? updated : d));
+          return { byTeam: { ...s.byTeam, [teamId]: { ...teamEntry, decisions } } };
+        });
+        return { decision: updated };
+      } catch (error) {
+        const { message, shouldReload } = describeScheduledApiError(error);
+        if (shouldReload) void get().loadDecisions(teamId, { silent: true });
+        return { decision: null, error: message };
+      } finally {
+        set((s) => {
+          const next = { ...s.votingIds };
+          delete next[decisionId];
+          return { votingIds: next };
+        });
+      }
+    }
+
+    let updatedItem: ScheduledDecision | null = null;
     set((state) => {
       const current = getOrSeed(state.byTeam, teamId);
       const decisions = current.decisions.map((item) => {
         if (item.id !== decisionId) return item;
+        if (item.status !== 'pending') {
+          updatedItem = item;
+          return item;
+        }
         const nextVotes = item.votes.filter((v) => v.userId !== userId);
         const nextStatus = evaluateDecisionStatus(nextVotes, item.approvalThreshold);
-        return {
+        updatedItem = {
           ...item,
           votes: nextVotes,
           status: nextStatus,
           resolvedAt: nextStatus === 'pending' ? undefined : item.resolvedAt,
         };
+        return updatedItem;
       });
       const next = { ...state.byTeam, [teamId]: { ...current, decisions } };
       writeStoredData(next);
       return { byTeam: next };
     });
+    return { decision: updatedItem };
   },
 
   createTask(teamId, input, creator) {

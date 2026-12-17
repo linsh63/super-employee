@@ -1,4 +1,5 @@
 import { chatApi } from '@/services/api/chatApi';
+import { scheduledApi } from '@/services/api/scheduledApi';
 import type { ICoreServices, ProjectCreateInput } from '@/services/contracts/core';
 import { ApiError, apiRequest, clearStoredAuth, getStoredToken, setStoredAuth } from '@/services/api/httpClient';
 import type {
@@ -26,7 +27,7 @@ async function currentUser(): Promise<UserProfile> {
   const [actor, projects, authority] = await Promise.all([
     apiRequest<{ id: string; email: string; displayName?: string }>('/auth/me'),
     apiRequest<Array<{ id: string; role: string }>>('/projects'),
-    apiRequest<{ revision: number; team_revision?: number; content_revision?: number }>('/auth/access-revision'),
+    apiRequest<{ revision: number; team_revision?: number; content_revision?: number; schedule_revision?: number }>('/auth/access-revision'),
   ]);
   const name = actor.displayName || actor.email.split('@')[0];
   const owned = projects.filter((project) => project.role === 'owner');
@@ -38,6 +39,7 @@ async function currentUser(): Promise<UserProfile> {
     accessRevision: authority.revision,
     teamRevision: authority.team_revision,
     contentRevision: authority.content_revision,
+    scheduleRevision: authority.schedule_revision,
   };
 }
 
@@ -58,8 +60,8 @@ async function waitForIndexedItem(path: string): Promise<SpaceItem> {
 export const coreApiService: ICoreServices = {
   auth: {
     async workspaceRevisions() {
-      const result = await apiRequest<{revision:number;team_revision?:number;content_revision?:number}>('/auth/access-revision');
-      return {access:result.revision,team:result.team_revision ?? 0,content:result.content_revision ?? 0};
+      const result = await apiRequest<{revision:number;team_revision?:number;content_revision?:number;schedule_revision?:number}>('/auth/access-revision');
+      return {access:result.revision,team:result.team_revision ?? 0,content:result.content_revision ?? 0,schedule:result.schedule_revision};
     },
     async accessRevision() {
       return (await apiRequest<{ revision: number }>('/auth/access-revision')).revision;
@@ -369,4 +371,5 @@ export const coreApiService: ICoreServices = {
       });
     },
   },
+  scheduled: scheduledApi,
 };
