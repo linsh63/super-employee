@@ -59,6 +59,7 @@ export function usePermissionSync(user: UserProfile | null) {
             useScheduledStore.getState().loadDecisions(teamId,{silent:true}),
           ]);
           if (useChatStore.getState().historyStatus === 'error') throw new Error('Chat permission refresh needs retry');
+          if (useScheduledStore.getState().decisionsErrorByTeam[teamId]) throw new Error('Scheduled decisions refresh needs retry');
         } else {
           if (teamId && contentChanged) {
             const chat = useChatStore.getState();
@@ -70,6 +71,7 @@ export function usePermissionSync(user: UserProfile | null) {
           }
           if (teamId && (scheduleChanged || rolesChanged || directoryChanged)) {
             await useScheduledStore.getState().loadDecisions(teamId,{silent:true});
+            if (useScheduledStore.getState().decisionsErrorByTeam[teamId]) throw new Error('Scheduled decisions refresh needs retry');
           }
         }
         if (!currentUser()) return;

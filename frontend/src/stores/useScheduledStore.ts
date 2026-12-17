@@ -561,18 +561,17 @@ function isDecisionsApiMode(): boolean {
 }
 
 function readStoredData(): Record<string, ScheduledTeamData> {
+  if (isDecisionsApiMode()) return {};
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, Partial<ScheduledTeamData>>;
     const normalized: Record<string, ScheduledTeamData> = {};
-    const apiMode = isDecisionsApiMode();
     for (const [key, value] of Object.entries(parsed)) {
       if (!value || typeof value !== 'object') continue;
-      if (Array.isArray(value.tasks)) {
+      if (Array.isArray(value.decisions) && Array.isArray(value.tasks)) {
         normalized[key] = {
-          // API 模式下严禁把 localStorage 里的历史决议带入真实登录会话，避免跨账号串台
-          decisions: apiMode ? [] : (Array.isArray(value.decisions) ? value.decisions : []),
+          decisions: value.decisions,
           tasks: value.tasks,
         };
       }
@@ -584,13 +583,9 @@ function readStoredData(): Record<string, ScheduledTeamData> {
 }
 
 function writeStoredData(byTeam: Record<string, ScheduledTeamData>) {
+  if (isDecisionsApiMode()) return;
   try {
-    const apiMode = isDecisionsApiMode();
-    const payload: Record<string, ScheduledTeamData> = {};
-    for (const [key, value] of Object.entries(byTeam)) {
-      payload[key] = apiMode ? { decisions: [], tasks: value.tasks } : value;
-    }
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(byTeam));
   } catch {
     // ignore storage errors
   }
@@ -610,6 +605,12 @@ export interface VoteDecisionOutcome {
 
 let decisionsSessionEpoch = 0;
 const decisionRequestSeq = new Map<string, number>();
+
+function bumpDecisionRequestSeq(teamId: string): number {
+  const next = (decisionRequestSeq.get(teamId) ?? 0) + 1;
+  decisionRequestSeq.set(teamId, next);
+  return next;
+}
 
 interface ScheduledState {
   byTeam: Record<string, ScheduledTeamData>;
@@ -638,31 +639,23 @@ interface ScheduledState {
   updateTask: (teamId: string, taskId: string, input: UpsertScheduledTaskInput) => void;
   toggleTaskStatus: (teamId: string, taskId: string) => void;
   deleteTask: (teamId: string, taskId: string) => void;
-  runTaskNow: (teamId: string, taskId: string) => void;
 }
 
 function getOrSeed(byTeam: Record<string, ScheduledTeamData>, teamId: string): ScheduledTeamData {
   if (byTeam[teamId]) return byTeam[teamId];
-  const seed = createSeedScheduledData(teamId);
-  return isDecisionsApiMode() ? { decisions: [], tasks: seed.tasks } : seed;
+  return isDecisionsApiMode() ? { decisions: [], tasks: [] } : createSeedScheduledData(teamId);
 }
 
 export function clearScheduledSession() {
   decisionsSessionEpoch += 1;
   decisionRequestSeq.clear();
   if (!isDecisionsApiMode()) return;
-  useScheduledStore.setState((state) => {
-    const nextByTeam: Record<string, ScheduledTeamData> = {};
-    for (const [key, value] of Object.entries(state.byTeam)) {
-      nextByTeam[key] = { decisions: [], tasks: value.tasks };
-    }
-    return {
-      byTeam: nextByTeam,
-      decisionsLoadingByTeam: {},
-      decisionsLoadedByTeam: {},
-      decisionsErrorByTeam: {},
-      votingIds: {},
-    };
+  useScheduledStore.setState({
+    byTeam: {},
+    decisionsLoadingByTeam: {},
+    decisionsLoadedByTeam: {},
+    decisionsErrorByTeam: {},
+    votingIds: {},
   });
 }
 
@@ -677,8 +670,9 @@ export const useScheduledStore = create<ScheduledState>((set, get) => ({
     if (!teamId || get().byTeam[teamId]) return;
     set((state) => {
       if (state.byTeam[teamId]) return state;
-      const seed = createSeedScheduledData(teamId);
-      const teamData = isDecisionsApiMode() ? { decisions: [], tasks: seed.tasks } : seed;
+      const teamData = isDecisionsApiMode()
+        ? { decisions: [], tasks: [] }
+        : createSeedScheduledData(teamId);
       const next = { ...state.byTeam, [teamId]: teamData };
       writeStoredData(next);
       return { byTeam: next };
@@ -688,8 +682,7 @@ export const useScheduledStore = create<ScheduledState>((set, get) => ({
   async loadDecisions(teamId, options) {
     if (!teamId || !isDecisionsApiMode() || !services.core.scheduled) return;
     const epoch = decisionsSessionEpoch;
-    const seq = (decisionRequestSeq.get(teamId) ?? 0) + 1;
-    decisionRequestSeq.set(teamId, seq);
+    const seq = bumpDecisionRequestSeq(teamId);
     if (!options?.silent) {
       set((state) => ({
         decisionsLoadingByTeam: { ...state.decisionsLoadingByTeam, [teamId]: true },
@@ -751,10 +744,13 @@ export const useScheduledStore = create<ScheduledState>((set, get) => ({
         return { decision: null, error: '审单摘要缺失，正在刷新列表' };
       }
       const epoch = decisionsSessionEpoch;
+      bumpDecisionRequestSeq(teamId);
       set((s) => ({ votingIds: { ...s.votingIds, [decisionId]: true } }));
       try {
         const updated = await services.core.scheduled.voteDecision(decisionId, choice, digest);
         if (epoch !== decisionsSessionEpoch) return { decision: null };
+        // 使在投票前或投票期间发出的在途列表刷新失效，防止旧列表覆盖最新投票状态
+        bumpDecisionRequestSeq(teamId);
         set((s) => {
           const teamEntry = getOrSeed(s.byTeam, teamId);
           const exists = teamEntry.decisions.some((d) => d.id === updated.id);
@@ -831,6 +827,7 @@ export const useScheduledStore = create<ScheduledState>((set, get) => ({
         return { decision: current, error: '该决议已完成并锁定，无法撤销表态' };
       }
       const epoch = decisionsSessionEpoch;
+      bumpDecisionRequestSeq(teamId);
       set((s) => ({ votingIds: { ...s.votingIds, [decisionId]: true } }));
       try {
         const updated = await services.core.scheduled.withdrawDecisionVote(
@@ -838,6 +835,7 @@ export const useScheduledStore = create<ScheduledState>((set, get) => ({
           current.contentDigest,
         );
         if (epoch !== decisionsSessionEpoch) return { decision: null };
+        bumpDecisionRequestSeq(teamId);
         set((s) => {
           const teamEntry = getOrSeed(s.byTeam, teamId);
           const decisions = teamEntry.decisions.map((d) => (d.id === updated.id ? updated : d));
@@ -976,38 +974,6 @@ export const useScheduledStore = create<ScheduledState>((set, get) => ({
     set((state) => {
       const current = getOrSeed(state.byTeam, teamId);
       const tasks = current.tasks.filter((t) => t.id !== taskId);
-      const next = { ...state.byTeam, [teamId]: { ...current, tasks } };
-      writeStoredData(next);
-      return { byTeam: next };
-    });
-  },
-
-  runTaskNow(teamId, taskId) {
-    set((state) => {
-      const current = getOrSeed(state.byTeam, teamId);
-      const stamp = nowStamp();
-      const tasks = current.tasks.map((task) => {
-        if (task.id !== taskId) return task;
-        const channelText =
-          task.deliveryChannel === 'feishu_group'
-            ? `「${task.projectName}」飞书群`
-            : task.deliveryChannel === 'space_doc'
-              ? 'Space 文档空间'
-              : '站内通知';
-        const run = {
-          id: `run_${Date.now().toString(36)}`,
-          ranAt: stamp,
-          status: 'succeeded' as const,
-          summary: `手动触发执行完成，已按指令生成结果并投递至${channelText}。`,
-        };
-        const nextStatus: ScheduledTaskStatus = task.frequency === 'once' ? 'completed' : task.status;
-        return {
-          ...task,
-          status: nextStatus,
-          nextRunLabel: computeNextRunLabel(task, nextStatus),
-          recentRuns: [run, ...task.recentRuns].slice(0, 10),
-        };
-      });
       const next = { ...state.byTeam, [teamId]: { ...current, tasks } };
       writeStoredData(next);
       return { byTeam: next };

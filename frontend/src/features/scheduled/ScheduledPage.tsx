@@ -440,8 +440,7 @@ export function ScheduledPage() {
   const teamData = useMemo(() => {
     if (!teamKey) return { decisions: [], tasks: [] };
     if (byTeam[teamKey]) return byTeam[teamKey];
-    const seed = createSeedScheduledData(teamKey);
-    return isDecisionsApi ? { decisions: [], tasks: seed.tasks } : seed;
+    return isDecisionsApi ? { decisions: [], tasks: [] } : createSeedScheduledData(teamKey);
   }, [byTeam, teamKey, isDecisionsApi]);
 
   const decisionsLoading = Boolean(teamKey && decisionsLoadingByTeam[teamKey]);
@@ -469,9 +468,11 @@ export function ScheduledPage() {
   const visibleTasks = useMemo(() => {
     if (!activeTeam || !currentUser) return [];
     return teamData.tasks.filter(
-      (t) => t.projectName === GENERAL_SCOPE_TAG || visibleProjectSet.has(t.projectName),
+      (t) =>
+        (!isDecisionsApi || t.createdByUserId === currentUser.id) &&
+        (t.projectName === GENERAL_SCOPE_TAG || visibleProjectSet.has(t.projectName)),
     );
-  }, [activeTeam, currentUser, teamData.tasks, visibleProjectSet]);
+  }, [activeTeam, currentUser, isDecisionsApi, teamData.tasks, visibleProjectSet]);
 
   const pendingDecisionCount = useMemo(
     () => visibleDecisions.filter((d) => d.status === 'pending').length,
@@ -1826,6 +1827,8 @@ export function ScheduledPage() {
                     color="primary"
                     size="lg"
                     pill
+                    disabled={isDecisionsApi}
+                    title={isDecisionsApi ? '定时任务暂未接入真实后台执行' : '新建定时任务'}
                     onClick={openCreateTaskModal}
                   >
                     <Plus className="size-[15px]" />
@@ -1851,19 +1854,23 @@ export function ScheduledPage() {
                     style={{ borderColor: 'var(--se-divider)' }}
                     className="mt-6 rounded-[16px] border border-dashed py-14 text-center"
                   >
-                    <p className="text-[14px] text-secondary">暂无匹配的定时任务</p>
-                    <div className="mt-3">
-                      <Button
-                        variant="soft"
-                        color="secondary"
-                        size="sm"
-                        pill
-                        onClick={openCreateTaskModal}
-                      >
-                        <Plus className="size-[14px]" />
-                        <span>新建定时任务</span>
-                      </Button>
-                    </div>
+                    <p className="text-[14px] text-secondary">
+                      {isDecisionsApi ? '定时任务暂未接入真实后台执行' : '暂无匹配的定时任务'}
+                    </p>
+                    {!isDecisionsApi && (
+                      <div className="mt-3">
+                        <Button
+                          variant="soft"
+                          color="secondary"
+                          size="sm"
+                          pill
+                          onClick={openCreateTaskModal}
+                        >
+                          <Plus className="size-[14px]" />
+                          <span>新建定时任务</span>
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div>
