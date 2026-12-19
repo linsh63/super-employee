@@ -101,12 +101,13 @@ export const coreApiService: ICoreServices = {
       }
     },
     async logout() {
+      const loggingOutToken = getStoredToken();
       try {
-        if (getStoredToken()) await apiRequest<void>('/auth/logout', { method: 'POST' });
+        if (loggingOutToken) await apiRequest<void>('/auth/logout', { method: 'POST' });
       } catch (error) {
         if (!(error instanceof ApiError) || error.status !== 401) throw error;
       } finally {
-        clearStoredAuth();
+        if (getStoredToken() === loggingOutToken) clearStoredAuth();
       }
     },
   },

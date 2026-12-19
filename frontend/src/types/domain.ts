@@ -454,6 +454,13 @@ export interface ScheduledDecisionVote {
   votedAt: string;
 }
 
+export interface ScheduledImpactWarning {
+  sourceId: string;
+  name?: string;
+  summary: string;
+  hopDistance?: number;
+}
+
 export interface ScheduledDecision {
   id: string;
   teamId: string;
@@ -483,6 +490,13 @@ export interface ScheduledDecision {
   candidateStatus?: string | null;
   candidateIndexed?: boolean;
   publishedSourceId?: string | null;
+  approvalMode?: 'manual_vote' | 'auto_policy';
+  policyId?: string | null;
+  autoApprovalState?: string | null;
+  disputedAt?: string | null;
+  disputedBy?: string | null;
+  disputeReason?: string | null;
+  impactWarnings?: ScheduledImpactWarning[];
 }
 
 /** Scheduled 模块：成员配置的定时任务（定时提醒 / 定时周报 / 变更监测 / 自定义） */

@@ -618,6 +618,7 @@ interface ScheduledState {
   decisionsLoadedByTeam: Record<string, boolean>;
   decisionsErrorByTeam: Record<string, string | null>;
   votingIds: Record<string, boolean>;
+  disputeReview: (teamId: string, reviewId: string, reason: string) => Promise<{ replacementId?: string; error?: string }>;
   ensureTeamSeed: (teamId: string) => void;
   loadDecisions: (teamId: string, options?: { silent?: boolean }) => Promise<void>;
   voteDecision: (
@@ -665,6 +666,32 @@ export const useScheduledStore = create<ScheduledState>((set, get) => ({
   decisionsLoadedByTeam: {},
   decisionsErrorByTeam: {},
   votingIds: {},
+
+  async disputeReview(teamId, reviewId, reason) {
+    if (!isDecisionsApiMode() || !services.core.scheduled) return { error: '离线演示不支持发起异议' };
+    if (get().votingIds[reviewId]) return { error: '该事项正在处理，请稍后重试' };
+    const epoch = decisionsSessionEpoch;
+    bumpDecisionRequestSeq(teamId);
+    set(s => ({ votingIds: { ...s.votingIds, [reviewId]: true } }));
+    try {
+      const result = await services.core.scheduled.disputeReview(reviewId, reason);
+      if (epoch !== decisionsSessionEpoch) return {};
+      bumpDecisionRequestSeq(teamId);
+      // Discard stale eligibility immediately; fetch both original and reopened reviews.
+      set(s => ({ byTeam: { ...s.byTeam, [teamId]: { ...getOrSeed(s.byTeam, teamId),
+        decisions: getOrSeed(s.byTeam, teamId).decisions.map(d => d.id === reviewId ? { ...d, disputedAt: new Date().toISOString(), disputeReason: reason } : d) } } }));
+      await get().loadDecisions(teamId, { silent: true });
+      if (epoch !== decisionsSessionEpoch) return {};
+      return { replacementId: result.replacement_review_id };
+    } catch (error) {
+      if (epoch !== decisionsSessionEpoch) return {};
+      const result = describeScheduledApiError(error);
+      if (result.shouldReload) await get().loadDecisions(teamId, { silent: true });
+      return { error: result.message };
+    } finally {
+      if (epoch === decisionsSessionEpoch) set(s => { const votingIds = { ...s.votingIds }; delete votingIds[reviewId]; return { votingIds }; });
+    }
+  },
 
   ensureTeamSeed(teamId) {
     if (!teamId || get().byTeam[teamId]) return;
@@ -763,11 +790,12 @@ export const useScheduledStore = create<ScheduledState>((set, get) => ({
         });
         return { decision: updated };
       } catch (error) {
+        if (epoch !== decisionsSessionEpoch) return { decision: null };
         const { message, shouldReload } = describeScheduledApiError(error);
         if (shouldReload) void get().loadDecisions(teamId, { silent: true });
         return { decision: null, error: message };
       } finally {
-        set((s) => {
+        if (epoch === decisionsSessionEpoch) set((s) => {
           const next = { ...s.votingIds };
           delete next[decisionId];
           return { votingIds: next };
@@ -843,11 +871,12 @@ export const useScheduledStore = create<ScheduledState>((set, get) => ({
         });
         return { decision: updated };
       } catch (error) {
+        if (epoch !== decisionsSessionEpoch) return { decision: null };
         const { message, shouldReload } = describeScheduledApiError(error);
         if (shouldReload) void get().loadDecisions(teamId, { silent: true });
         return { decision: null, error: message };
       } finally {
-        set((s) => {
+        if (epoch === decisionsSessionEpoch) set((s) => {
           const next = { ...s.votingIds };
           delete next[decisionId];
           return { votingIds: next };

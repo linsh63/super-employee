@@ -22,6 +22,7 @@ function loadStore(name,core) {
   vm.runInNewContext(ts.transpileModule(source,{ compilerOptions:{ module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022 } }).outputText, {
     module,exports:module.exports,console,crypto:globalThis.crypto,
     require(path) {
+      if (path === '@/stores/useBotSettingsStore') return { clearBotSettingsSession() {} };
       if (path==='@/services/registry') return { services };
       if (path==='@/services/api/httpClient') return { ApiError };
       if (path==='@/stores/useAsyncTaskStore') return { useAsyncTaskStore:{ getState:()=>task,setState(){},getInitialState:()=>({tasks:[]}) } };

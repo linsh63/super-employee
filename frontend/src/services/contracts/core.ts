@@ -198,6 +198,7 @@ export interface ISpaceService {
 }
 
 export interface IScheduledService {
+  disputeReview(reviewId: string, reason: string): Promise<{ review_id: string; replacement_review_id: string }>;
   listDecisions(teamId: string): Promise<ScheduledDecision[]>;
   getDecision(reviewId: string): Promise<ScheduledDecision>;
   voteDecision(

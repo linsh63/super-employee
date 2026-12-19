@@ -6,3 +6,5 @@ frontend/dist/
 *.local
 super-employee.html
 
+
+.local/

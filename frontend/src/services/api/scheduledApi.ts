@@ -46,6 +46,13 @@ interface BackendReviewDto {
   candidate_status?: string | null;
   candidate_indexed?: boolean;
   published_source_id?: string | null;
+  approval_mode?: 'manual_vote' | 'auto_policy';
+  policy_id?: string | null;
+  auto_approval_state?: string | null;
+  disputed_at?: string | null;
+  disputed_by?: string | null;
+  dispute_reason?: string | null;
+  impact_warnings?: Array<{ source_id: string; name?: string; summary: string; hop_distance?: number }>;
 }
 
 interface BackendReviewListDto {
@@ -147,6 +154,13 @@ export function mapReviewDto(dto: BackendReviewDto): ScheduledDecision {
     candidateStatus: dto.candidate_status ?? null,
     candidateIndexed: dto.candidate_indexed ?? true,
     publishedSourceId: dto.published_source_id ?? null,
+    approvalMode: dto.approval_mode ?? 'manual_vote',
+    policyId: dto.policy_id ?? null,
+    autoApprovalState: dto.auto_approval_state ?? null,
+    disputedAt: dto.disputed_at ?? null,
+    disputedBy: dto.disputed_by ?? null,
+    disputeReason: dto.dispute_reason ?? null,
+    impactWarnings: (dto.impact_warnings ?? []).map(w => ({ sourceId: w.source_id, name: w.name, summary: w.summary, hopDistance: w.hop_distance })),
   };
 }
 
@@ -182,6 +196,10 @@ export function describeScheduledApiError(error: unknown): { message: string; sh
     switch (error.code) {
       case 'review_index_not_ready':
         return { message: '该候选正在完成索引，请稍后再试', shouldReload: true };
+      case 'already_disputed':
+        return { message: '该审单已发起异议，正在刷新', shouldReload: true };
+      case 'review_not_auto_approved':
+        return { message: '当前审单不能发起异议，正在刷新', shouldReload: true };
       case 'review_locked':
         return { message: '该决议已完成并锁定，无法修改表态', shouldReload: true };
       case 'stale_review_base':
@@ -199,6 +217,9 @@ export function describeScheduledApiError(error: unknown): { message: string; sh
 }
 
 export const scheduledApi: IScheduledService = {
+  async disputeReview(reviewId, reason) {
+    return apiRequest(`/schedule/reviews/${encodeURIComponent(reviewId)}/dispute`, { method: 'POST', body: JSON.stringify({ reason }) });
+  },
   async listDecisions(teamId: string): Promise<ScheduledDecision[]> {
     const [pending, reviewed] = await Promise.all([
       fetchReviewsByStatus(teamId, 'pending'),

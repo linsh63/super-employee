@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { services } from '@/services/registry';
 import { clearTeamSession } from '@/stores/useTeamStore';
 import { clearChatSession } from '@/stores/useChatStore';
+import { clearBotSettingsSession } from '@/stores/useBotSettingsStore';
 import { clearScheduledSession } from '@/stores/useScheduledStore';
 import { useAsyncTaskStore } from '@/stores/useAsyncTaskStore';
 import type { UserProfile } from '@/types/domain';
@@ -18,13 +19,14 @@ interface AuthState {
   logout: () => Promise<void>;
 }
 
-export const useAuthStore = create<AuthState>((set) => ({
+export const useAuthStore = create<AuthState>((set, get) => ({
   initialized: false,
   token: null,
   currentUser: null,
   demoUsers: [],
 
   async bootstrap(preferredRoleId?: string) {
+    clearBotSettingsSession();
     try {
       const [demoUsers, session] = await Promise.all([
         services.core.auth.listDemoUsers(),
@@ -39,6 +41,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   async switchDemoUser(userId: string) {
     const session = await services.core.auth.switchDemoUser(userId);
+    clearBotSettingsSession();
     clearTeamSession(); clearChatSession(); clearScheduledSession();
     useAsyncTaskStore.setState(useAsyncTaskStore.getInitialState());
     set({
@@ -49,6 +52,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   async loginWithCredentials(username: string, password: string) {
     const session = await services.core.auth.loginWithCredentials(username, password);
+    clearBotSettingsSession();
     clearTeamSession();
     clearChatSession();
     clearScheduledSession();
@@ -67,9 +71,13 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   async logout() {
+    clearBotSettingsSession();
+    set({ token: null, currentUser: null });
     try {
       await services.core.auth.logout();
     } finally {
+      if (get().currentUser !== null) return;
+      clearBotSettingsSession();
       clearTeamSession();
       clearChatSession();
       clearScheduledSession();

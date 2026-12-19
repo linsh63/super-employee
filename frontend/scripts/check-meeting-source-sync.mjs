@@ -16,6 +16,7 @@ vm.runInNewContext(ts.transpileModule(source, { compilerOptions: {
 } }).outputText, {
   module, exports: module.exports, console,
   require(name) {
+      if (name === '@/stores/useBotSettingsStore') return { clearBotSettingsSession() {} };
     if (name === '@/services/registry') return { services };
     if (name === '@/stores/useSpaceStore') return { clearSpaceSession() {}, useSpaceStore: { getState: () => ({
       loadedForUserId: 'owner', loadedForTeamId: 'team', async loadSpace() { spaceLoads += 1; },

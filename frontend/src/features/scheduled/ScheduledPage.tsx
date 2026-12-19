@@ -328,6 +328,16 @@ function upcomingIsoDates(count = 14): string[] {
   return list;
 }
 
+function reviewStatusLabel(decision: ScheduledDecision): string {
+  if (decision.disputedAt) return '已异议';
+  if (decision.status === 'approved' && decision.approvalMode === 'auto_policy') return '自动通过（知悉）';
+  return decision.status === 'approved' ? '已通过' : decision.status === 'rejected' ? '未通过' : decision.status === 'superseded' ? '已失效' : '待处理';
+}
+function ImpactWarnings({ decision }: { decision: ScheduledDecision }) {
+  if (!decision.impactWarnings?.length) return null;
+  return <div className="mt-2 text-[12px] leading-relaxed text-secondary"><span>关联文档待核对：</span>{decision.impactWarnings.map(w => <p key={w.sourceId}>{w.name ?? '关联文档'}{w.summary ? ` · ${w.summary}` : ''}</p>)}</div>;
+}
+
 export function ScheduledPage() {
   const navigate = useNavigate();
   const currentUser = useAuthStore((s) => s.currentUser);
@@ -341,6 +351,7 @@ export function ScheduledPage() {
     ensureTeamSeed,
     loadDecisions,
     voteDecision,
+    disputeReview,
     createTask,
     updateTask,
     toggleTaskStatus,
@@ -366,6 +377,10 @@ export function ScheduledPage() {
   const [searchQuery, setSearchQuery] = useState('');
 
   const [activeDecisionId, setActiveDecisionId] = useState<string | null>(null);
+  const [disputing, setDisputing] = useState<ScheduledDecision | null>(null);
+  const [disputeReason, setDisputeReason] = useState('');
+  const [disputeError, setDisputeError] = useState<string | null>(null);
+  const [disputeBusy, setDisputeBusy] = useState(false);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [openRowMenuId, setOpenRowMenuId] = useState<string | null>(null);
   const [taskModal, setTaskModal] = useState<TaskFormDraft | null>(null);
@@ -427,9 +442,10 @@ export function ScheduledPage() {
 
   useEffect(() => {
     setSelectedProject(null);
+    setDisputing(null); setDisputeReason(''); setDisputeError(null); setDisputeBusy(false);
     setActiveDecisionId(null);
     setActiveTaskId(null);
-  }, [teamKey]);
+  }, [teamKey, currentUser?.id]);
 
   useEffect(() => {
     if (!toastNotice) return;
@@ -947,13 +963,7 @@ export function ScheduledPage() {
                     }}
                     className="shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-medium"
                   >
-                    {activeDecision.status === 'approved'
-                      ? '已通过'
-                      : activeDecision.status === 'rejected'
-                        ? '未通过'
-                        : activeDecision.status === 'superseded'
-                          ? '已失效'
-                          : '待处理'}
+                    {reviewStatusLabel(activeDecision)}
                   </span>
                 </header>
 
@@ -988,6 +998,9 @@ export function ScheduledPage() {
                       )}
                     </div>
 
+                    <ImpactWarnings decision={activeDecision} />
+                    {activeDecision.disputedAt && <p className="text-[13px] text-secondary">已异议 · {activeDecision.disputeReason}</p>}
+                    {isDecisionsApi && activeDecision.status === 'approved' && activeDecision.approvalMode === 'auto_policy' && !activeDecision.disputedAt && <Button variant="soft" color="secondary" size="sm" disabled={isVoting} onClick={() => { setDisputing(activeDecision); setDisputeReason(''); setDisputeError(null); }}>发起异议</Button>}
                     {/* 表决操作区 */}
                     <div
                       style={{
@@ -1557,6 +1570,7 @@ export function ScheduledPage() {
                               <div className="truncate text-[14px] font-medium leading-snug text-primary">
                                 {decision.title}
                               </div>
+                              <ImpactWarnings decision={decision} />
                               <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-tertiary">
                                 <span className="tabular-nums">
                                   {decision.createdAt} · {sourceKindLabel(decision.sourceKind)}
@@ -1644,11 +1658,7 @@ export function ScheduledPage() {
                                   }}
                                   className="rounded-full px-2.5 py-0.5 text-[12px] font-medium"
                                 >
-                                  {decision.status === 'approved'
-                                    ? '已通过'
-                                    : decision.status === 'rejected'
-                                      ? '未通过'
-                                      : '已失效'}
+                                  {reviewStatusLabel(decision)}
                                 </span>
                                 <div
                                   className={`shrink-0 transition-opacity ${
@@ -2226,6 +2236,26 @@ export function ScheduledPage() {
         </div>
       )}
 
+      {disputing && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => { if (!disputeBusy) setDisputing(null); }}>
+        <form role="dialog" aria-modal="true" aria-labelledby="dispute-title" className="w-full max-w-[420px] rounded-[16px] border p-5" style={{ backgroundColor: 'var(--se-card-bg)', borderColor: 'var(--se-divider)' }} onClick={e => e.stopPropagation()} onSubmit={async e => {
+          e.preventDefault();
+          if (disputeBusy || !disputeReason.trim() || !currentUser) return;
+          const userId = currentUser.id; const requestedTeam = teamKey;
+          setDisputeBusy(true); setDisputeError(null);
+          const result = await disputeReview(requestedTeam, disputing.id, disputeReason.trim());
+          if (useAuthStore.getState().currentUser?.id !== userId || useTeamStore.getState().activeTeamId !== requestedTeam) return;
+          setDisputeBusy(false);
+          if (result.error) { setDisputeError(result.error); return; }
+          setDisputing(null); setActiveDecisionId(null); setDecisionTab('pending');
+          setToastNotice({ text: '已发起异议，已回到待处理重投；原审单保留异议记录' });
+        }}>
+          <h2 id="dispute-title" className="text-[16px] font-semibold text-primary">发起异议</h2>
+          <p className="mt-2 text-[12.5px] text-secondary">请说明需要重新核对的内容，系统会暂停该结论并发起人工复投。</p>
+          <textarea aria-label="异议原因" value={disputeReason} maxLength={1200} required disabled={disputeBusy} onChange={e => setDisputeReason(e.target.value)} className="mt-4 w-full rounded-lg border bg-transparent p-3 text-[13px] text-primary" style={{ borderColor: 'var(--se-divider)' }} rows={4} />
+          {disputeError && <p role="alert" className="mt-2 text-[12px] text-secondary">{disputeError}</p>}
+          <div className="mt-4 flex justify-end gap-3"><Button type="button" variant="ghost" color="secondary" disabled={disputeBusy} onClick={() => setDisputing(null)}>取消</Button><Button type="submit" variant="solid" color="primary" disabled={disputeBusy || !disputeReason.trim()}>{disputeBusy ? '正在提交…' : '提交异议'}</Button></div>
+        </form>
+      </div>}
       {/* ===================== 弹窗：删除定时任务确认 ===================== */}
       {deletingTask && (
         <div

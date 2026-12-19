@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { clearBotSettingsSession } from '@/stores/useBotSettingsStore';
 import type { NewExternalGroupInput } from '@/services/contracts/core';
 import { services } from '@/services/registry';
 import { clearSpaceSession, useSpaceStore } from '@/stores/useSpaceStore';
@@ -181,6 +182,7 @@ export const useTeamStore = create<TeamState>((set, get) => ({
   },
 
   selectTeam(teamId) {
+    if (get().activeTeamId !== teamId) clearBotSettingsSession();
     if (get().teams.some((t) => t.id === teamId)) {
       set({ activeTeamId: teamId });
     }

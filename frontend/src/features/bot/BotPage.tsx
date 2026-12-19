@@ -14,7 +14,8 @@ import {
   type BotCapabilities,
 } from '@/stores/useBotSettingsStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
-import { useTeamStore } from '@/stores/useTeamStore';
+import { ProjectPolicies } from './ProjectPolicies';
+import { getMemberRole, isTeamAdminRole, useTeamStore } from '@/stores/useTeamStore';
 
 type BotSectionId = 'autonomy' | 'capabilities' | 'memory' | 'channels';
 
@@ -62,10 +63,12 @@ function IosSwitch({
   checked,
   label,
   onChange,
+  disabled = false,
 }: {
   checked: boolean;
   label: string;
   onChange: () => void;
+  disabled?: boolean;
 }) {
   return (
     <button
@@ -74,10 +77,11 @@ function IosSwitch({
       aria-checked={checked}
       aria-label={label}
       onClick={onChange}
+      disabled={disabled}
       style={{
         backgroundColor: checked ? 'var(--se-switch-on)' : 'var(--se-switch-off)',
       }}
-      className="relative inline-flex h-[25px] w-[42px] shrink-0 items-center rounded-full p-[2px] transition-colors duration-200 ease-out cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-[var(--se-link-color)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--se-card-bg)]"
+      className="relative inline-flex h-[25px] w-[42px] shrink-0 items-center rounded-full p-[2px] transition-colors duration-200 ease-out cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed outline-none focus-visible:ring-2 focus-visible:ring-[var(--se-link-color)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--se-card-bg)]"
     >
       <span
         style={{
@@ -94,7 +98,8 @@ function IosSwitch({
 export function BotPage() {
   const currentUser = useAuthStore((s) => s.currentUser);
   const { teams, activeTeamId, loadedForUserId, loadTeams } = useTeamStore();
-  const byTeam = useBotSettingsStore((s) => s.byTeam);
+  const bot = useBotSettingsStore();
+  const byTeam = bot.byTeam;
   const setAutonomyLevel = useBotSettingsStore((s) => s.setAutonomyLevel);
   const toggleCapability = useBotSettingsStore((s) => s.toggleCapability);
   const {
@@ -130,10 +135,26 @@ export function BotPage() {
     [teams, activeTeamId],
   );
 
-  const teamKey = activeTeam?.id ?? 'default';
+  const teamKey = activeTeam?.id ?? '';
+  const canEdit = isTeamAdminRole(getMemberRole(activeTeam, currentUser?.id));
+  const ownerProjectIds = currentUser?.ownedProjectIds ?? [];
+  const projectKey = activeTeam?.projects.map(p => p.id).sort().join(',') ?? '';
+  const ownerKey = ownerProjectIds.slice().sort().join(',');
+  const authorityRevision = currentUser?.accessRevision;
+  const teamRevision = currentUser?.teamRevision;
+  const botScopeReady = bot.userId === currentUser?.id && bot.teamId === teamKey && bot.ready;
+  const disabled = !canEdit || !botScopeReady || bot.loading || bot.saving || bot.policyBusy;
+  useEffect(() => {
+    if (!currentUser || !teamKey || loadedForUserId !== currentUser.id) return;
+    const refresh = () => void useBotSettingsStore.getState().load(currentUser.id, teamKey, canEdit, projectKey ? projectKey.split(',') : [], ownerKey ? ownerKey.split(',') : []);
+    refresh();
+    const timer = window.setInterval(refresh, 15000);
+    window.addEventListener('focus', refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, [currentUser?.id, teamKey, canEdit, projectKey, ownerKey, loadedForUserId, authorityRevision, teamRevision]);
   const settings = useMemo(
-    () => byTeam[teamKey] ?? DEFAULT_BOT_SETTINGS,
-    [byTeam, teamKey],
+    () => botScopeReady ? byTeam[teamKey] ?? DEFAULT_BOT_SETTINGS : DEFAULT_BOT_SETTINGS,
+    [byTeam, teamKey, botScopeReady],
   );
 
   const feishuStatusText = useMemo(() => {
@@ -315,6 +336,8 @@ export function BotPage() {
         className="relative flex min-w-0 flex-1 flex-col overflow-y-auto"
       >
         <div className="mx-auto w-full max-w-[560px] space-y-8 px-6 pt-10 pb-24 sm:px-10">
+          {!canEdit && <p className="px-1 text-[12px] text-secondary">仅团队管理员可修改</p>}
+          {(bot.loading || bot.saving || bot.notice) && <p role="status" className="px-1 text-[12px] text-secondary">{bot.notice ?? (bot.saving ? '正在保存…' : '正在读取设置…')}</p>}
           {/* 自动化程度 */}
           <div
             ref={(el) => {
@@ -336,6 +359,7 @@ export function BotPage() {
                   <div key={option.value} className="flex items-center gap-3">
                     <span className="text-[13.5px] font-medium text-primary">{option.label}</span>
                     <IosSwitch
+                      disabled={disabled}
                       checked={selected}
                       label={option.label}
                       onChange={() => setAutonomyLevel(teamKey, option.value)}
@@ -369,6 +393,7 @@ export function BotPage() {
                 >
                   <span className="text-[13.5px] text-primary">{item.label}</span>
                   <IosSwitch
+                    disabled={disabled}
                     checked={settings.capabilities[item.key]}
                     label={item.label}
                     onChange={() => toggleCapability(teamKey, item.key)}
@@ -401,6 +426,7 @@ export function BotPage() {
                 >
                   <span className="text-[13.5px] text-primary">{item.label}</span>
                   <IosSwitch
+                    disabled={disabled}
                     checked={settings.capabilities[item.key]}
                     label={item.label}
                     onChange={() => toggleCapability(teamKey, item.key)}
@@ -409,6 +435,11 @@ export function BotPage() {
               ))}
             </div>
           </div>
+
+          <ProjectPolicies policies={botScopeReady ? bot.policies : []}
+            projectNames={Object.fromEntries((activeTeam?.projects ?? []).map(p => [p.id, p.name]))}
+            ownerProjectIds={botScopeReady ? ownerProjectIds : []} busy={bot.loading || bot.saving || bot.policyBusy}
+            error={bot.policyError} onDecide={(policy, action) => void bot.decide(policy, action)} />
 
           {/* 外部渠道 */}
           <div
