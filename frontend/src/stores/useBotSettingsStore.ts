@@ -1,5 +1,11 @@
 import { create } from 'zustand';
-import { botSettingsApi, type BotSettingsPatch, type PolicyAction, type ProjectPolicy } from '@/services/api/botSettingsApi';
+import {
+  botSettingsApi,
+  type BotSettingsPatch,
+  type PolicyAction,
+  type PolicyVoteRecord,
+  type ProjectPolicy,
+} from '@/services/api/botSettingsApi';
 import { ApiError } from '@/services/api/httpClient';
 import { services } from '@/services/registry';
 
@@ -51,6 +57,11 @@ interface BotSettingsState {
   replayOwnedProjects: () => Promise<void>;
   update: (patch: BotSettingsPatch) => Promise<void>;
   decide: (policy: ProjectPolicy, action: PolicyAction) => Promise<void>;
+  votePolicy: (
+    policy: ProjectPolicy,
+    vote: 'agree' | 'oppose',
+    voter?: { userId: string; userName: string; avatarText: string; avatarColor: string },
+  ) => Promise<ProjectPolicy | null>;
   setAutonomyLevel: (teamId: string, level: BotAutonomyLevel) => void;
   toggleCapability: (teamId: string, key: keyof BotCapabilities) => void;
 }
@@ -140,6 +151,21 @@ function buildMockPolicies(projectIds: string[], ownerProjectIds: string[]): Pro
       replay_metrics: { replay_true_positive: 3, replay_false_allow: 0 },
       live: true,
       cooldown_cleared_at: null,
+      agree_count: 1,
+      oppose_count: 0,
+      net_votes: 1,
+      required_net_votes: 2,
+      my_vote: null,
+      votes: [
+        {
+          user_id: 'user-proj-b',
+          user_name: '程晓',
+          avatar_text: '程',
+          avatar_color: 'info',
+          vote: 'agree',
+          voted_at: '2026-12-18 11:20',
+        },
+      ],
     },
     {
       id: 'demo-policy-proposed-flagship',
@@ -152,6 +178,12 @@ function buildMockPolicies(projectIds: string[], ownerProjectIds: string[]): Pro
       replay_metrics: { replay_true_positive: 3, replay_false_allow: 0 },
       live: true,
       cooldown_cleared_at: null,
+      agree_count: 0,
+      oppose_count: 0,
+      net_votes: 0,
+      required_net_votes: 2,
+      my_vote: null,
+      votes: [],
     },
     {
       id: 'demo-policy-proposed-618-coupon',
@@ -164,9 +196,56 @@ function buildMockPolicies(projectIds: string[], ownerProjectIds: string[]): Pro
       replay_metrics: { replay_true_positive: 3, replay_false_allow: 0 },
       live: true,
       cooldown_cleared_at: null,
+      agree_count: 0,
+      oppose_count: 0,
+      net_votes: 0,
+      required_net_votes: 2,
+      my_vote: null,
+      votes: [],
     },
   ];
   return all.filter((p) => p.visibility === 'project' || ownerProjectIds.includes(p.project_id));
+}
+
+function applyMockPolicyVote(
+  policy: ProjectPolicy,
+  vote: 'agree' | 'oppose',
+  voter: { userId: string; userName: string; avatarText: string; avatarColor: string },
+): ProjectPolicy {
+  if (policy.status !== 'proposed') return policy;
+  const existing = policy.votes ?? [];
+  const same = existing.some((v) => v.user_id === voter.userId && v.vote === vote);
+  const now = new Date();
+  const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const nextVotes: PolicyVoteRecord[] = same
+    ? existing.filter((v) => v.user_id !== voter.userId)
+    : [
+        ...existing.filter((v) => v.user_id !== voter.userId),
+        {
+          user_id: voter.userId,
+          user_name: voter.userName,
+          avatar_text: voter.avatarText,
+          avatar_color: voter.avatarColor,
+          vote,
+          voted_at: stamp,
+        },
+      ];
+  const agree = nextVotes.filter((v) => v.vote === 'agree').length;
+  const oppose = nextVotes.filter((v) => v.vote === 'oppose').length;
+  const net = agree - oppose;
+  const threshold = policy.required_net_votes ?? 2;
+  const nextStatus: ProjectPolicy['status'] =
+    net >= threshold ? 'active' : -net >= threshold ? 'rejected' : 'proposed';
+  return {
+    ...policy,
+    status: nextStatus,
+    votes: nextVotes,
+    agree_count: agree,
+    oppose_count: oppose,
+    net_votes: net,
+    required_net_votes: threshold,
+    my_vote: same ? null : vote,
+  };
 }
 
 function applyMockPolicyAction(policy: ProjectPolicy, action: PolicyAction): ProjectPolicy {
@@ -349,6 +428,43 @@ export const useBotSettingsStore = create<BotSettingsState>((set, get) => ({
       set({ policies: get().policies.filter(p => p.project_id !== policy.project_id), policyError:
         error instanceof ApiError && (error.status === 404 || error.status === 409) ? '策略状态或权限已变更，请刷新后重试' : '策略操作未确认，请刷新查看最新状态' });
     } finally { if (valid()) set({ policyBusy: false }); }
+  },
+  async votePolicy(policy, vote, voter) {
+    const state = get();
+    const teamId = state.teamId;
+    if (!teamId || !state.userId || !state.ready || state.loading || state.saving || state.policyBusy) return null;
+    if (policy.status !== 'proposed') return null;
+    if (services.mode !== 'api') {
+      const info = voter ?? { userId: state.userId, userName: '我', avatarText: '我', avatarColor: 'primary' };
+      const updated = applyMockPolicyVote(policy, vote, info);
+      set({
+        policyError: null,
+        policies: state.policies.map((p) => (p.id === policy.id ? updated : p)),
+      });
+      return updated;
+    }
+    const e = epoch; const seq = ++sequence; const valid = () => e === epoch && seq === sequence;
+    set({ policyBusy: true, policyError: null });
+    try {
+      const result = policy.my_vote === vote
+        ? await botSettingsApi.withdrawPolicyVote(policy.project_id, policy.id)
+        : await botSettingsApi.votePolicy(policy.project_id, policy.id, vote);
+      if (!valid()) return null;
+      const rows = await botSettingsApi.policies(policy.project_id);
+      if (!valid()) return null;
+      set({ policies: [...get().policies.filter(p => p.project_id !== policy.project_id), ...rows] });
+      return result;
+    } catch (error) {
+      if (!valid()) return null;
+      set({
+        policyError: error instanceof ApiError && (error.status === 404 || error.status === 409)
+          ? '规则状态或权限已变更，请刷新后重试'
+          : '投票操作未确认，请稍后重试',
+      });
+      return null;
+    } finally {
+      if (valid()) set({ policyBusy: false });
+    }
   },
   setAutonomyLevel(teamId, level) {
     if (get().teamId === teamId) void get().update({ autonomy_level: level });

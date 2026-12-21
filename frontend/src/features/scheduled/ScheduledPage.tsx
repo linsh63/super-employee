@@ -591,6 +591,16 @@ export function ScheduledPage() {
               : p.status === 'rejected'
                 ? 'rejected'
                 : 'superseded';
+        const policyVotes = (p.votes ?? []).map((v) => ({
+          userId: v.user_id,
+          userName: v.user_name,
+          avatarText: v.avatar_text || v.user_name.slice(0, 1) || '?',
+          avatarColor: (['primary', 'secondary', 'success', 'info', 'discovery', 'danger'].includes(v.avatar_color)
+            ? v.avatar_color
+            : 'primary') as TeamMember['avatarColor'],
+          choice: (v.vote === 'agree' ? 'approve' : 'reject') as 'approve' | 'reject',
+          votedAt: v.voted_at,
+        }));
         return {
           id: `policy:${p.id}`,
           teamId: teamKey,
@@ -602,9 +612,13 @@ export function ScheduledPage() {
           sourceLabel: '自动规则',
           sourceTitle: `仅放行 ${memberName}`,
           sourceSnippet: p.summary,
-          approvalThreshold: 1,
+          approvalThreshold: p.required_net_votes ?? 2,
           status: mappedStatus,
-          votes: [],
+          votes: policyVotes,
+          agreeCount: p.agree_count ?? policyVotes.filter((v) => v.choice === 'approve').length,
+          opposeCount: p.oppose_count ?? policyVotes.filter((v) => v.choice === 'reject').length,
+          netVotes: p.net_votes ?? (policyVotes.filter((v) => v.choice === 'approve').length - policyVotes.filter((v) => v.choice === 'reject').length),
+          myVote: p.my_vote === 'agree' ? 'approve' : p.my_vote === 'oppose' ? 'reject' : null,
           createdAt: '',
           policyId: p.id,
           rulePolicy: {
@@ -715,37 +729,35 @@ export function ScheduledPage() {
 
   const handleVote = async (decision: ScheduledDecision, choice: 'approve' | 'reject') => {
     if (!currentUser || !teamKey) return;
-    if (decision.rulePolicy) {
-      const policy = policyById.get(decision.rulePolicy.id);
-      if (!policy) return;
-      if (!ownerProjectIds.includes(policy.project_id)) {
-        setToastNotice({ text: '仅项目负责人可审批该自动规则' });
-        return;
-      }
-      await bot.decide(policy, choice === 'approve' ? 'approve' : 'reject');
-      const err = useBotSettingsStore.getState().policyError;
-      if (err) {
-        setToastNotice({ text: err });
-        return;
-      }
-      setToastNotice({
-        text: choice === 'approve' ? '已通过，自动规则已生效' : '已拒绝该自动规则',
-        actionLabel: '查看',
-        onAction: () => {
-          setActiveDecisionId(null);
-          setDecisionTab('resolved');
-          setToastNotice(null);
-        },
-      });
-      return;
-    }
-    const prevStatus = decision.status;
     const voter = {
       userId: currentUser.id,
       userName: currentMember?.name ?? currentUser.name,
       avatarText: currentMember?.avatarText ?? currentUser.avatarText,
       avatarColor: currentMember?.avatarColor ?? resolveVoterAvatarColor(currentUser.avatarTone),
     };
+    if (decision.rulePolicy) {
+      const policy = policyById.get(decision.rulePolicy.id);
+      if (!policy) return;
+      const updated = await bot.votePolicy(policy, choice === 'approve' ? 'agree' : 'oppose', voter);
+      const err = useBotSettingsStore.getState().policyError;
+      if (err) {
+        setToastNotice({ text: err });
+        return;
+      }
+      if (updated && updated.status !== 'proposed') {
+        setToastNotice({
+          text: updated.status === 'active' ? '已通过，自动规则已生效' : '未通过，自动规则已拒绝',
+          actionLabel: '查看',
+          onAction: () => {
+            setActiveDecisionId(null);
+            setDecisionTab('resolved');
+            setToastNotice(null);
+          },
+        });
+      }
+      return;
+    }
+    const prevStatus = decision.status;
     const outcome = await voteDecision(teamKey, decision.id, voter, choice);
     if (outcome.error) {
       setToastNotice({ text: outcome.error });
@@ -1245,13 +1257,9 @@ export function ScheduledPage() {
                         stats.approveCount === 0 &&
                         stats.rejectCount === 0;
                       const rule = activeDecision.rulePolicy;
-                      const canApproveRule =
-                        !rule || ownerProjectIds.includes(rule.projectId);
                       const statusLine = rule
                         ? rule.status === 'proposed'
-                          ? rule.replayTruePositive
-                            ? `连续 ${rule.replayTruePositive} 次核验无误`
-                            : '待审批自动规则'
+                          ? `${stats.approveCount} 赞成 · ${stats.rejectCount} 反对`
                           : rule.status === 'active'
                             ? '自动规则生效中'
                             : rule.status === 'rejected'
@@ -1283,7 +1291,6 @@ export function ScheduledPage() {
                             </div>
 
                         {activeDecision.status === 'pending' && (
-                          canApproveRule ? (
                           <div className="flex items-center gap-2">
                             <Button
                               variant={myChoice === 'approve' ? 'solid' : 'soft'}
@@ -1318,9 +1325,6 @@ export function ScheduledPage() {
                               <span>{myChoice === 'reject' ? '已反对' : '反对'}</span>
                             </Button>
                           </div>
-                          ) : (
-                            <span className="text-[12.5px] text-tertiary">待项目负责人审批</span>
-                          )
                         )}
                       </div>
                     </div>
@@ -1376,11 +1380,11 @@ export function ScheduledPage() {
                     </div>
 
                     {/* 成员表态记录 */}
-                    {!activeDecision.rulePolicy &&
-                      !(
-                        activeDecision.approvalMode === 'auto_policy' &&
-                        activeDecision.votes.length === 0
-                      ) && (
+                    {!(
+                      (activeDecision.approvalMode === 'auto_policy' ||
+                        (activeDecision.rulePolicy && activeDecision.status !== 'pending')) &&
+                      activeDecision.votes.length === 0
+                    ) && (
                       <div>
                         <div className="mb-2 text-[13px] font-medium text-primary">
                           成员表态记录（{activeDecision.votes.length}）
@@ -1825,7 +1829,6 @@ export function ScheduledPage() {
                         stats.approveCount === 0 &&
                         stats.rejectCount === 0;
                       const rule = decision.rulePolicy;
-                      const canApproveRule = !rule || ownerProjectIds.includes(rule.projectId);
                       return (
                         <div
                           key={decision.id}
@@ -1883,7 +1886,7 @@ export function ScheduledPage() {
                             {/* Votes 列 */}
                             <div className="w-full shrink-0 pl-[50px] md:w-[164px] md:pl-0">
                               <div className="text-[13px] text-secondary tabular-nums">
-                                {rule
+                                {rule && decision.status !== 'pending' && stats.approveCount === 0 && stats.rejectCount === 0
                                   ? rule.replayTruePositive
                                     ? `连续 ${rule.replayTruePositive} 次无误`
                                     : '自动规则'
@@ -1901,7 +1904,6 @@ export function ScheduledPage() {
                             {/* 操作 / 结果列 */}
                             <div className="flex shrink-0 items-center justify-end gap-1.5 pl-[50px] md:w-[164px] md:pl-0">
                               {decision.status === 'pending' ? (
-                                canApproveRule ? (
                                 <>
                                   <Button
                                     variant={myChoice === 'approve' ? 'solid' : 'soft'}
@@ -1942,9 +1944,6 @@ export function ScheduledPage() {
                                     <span>{myChoice === 'reject' ? '已反对' : '反对'}</span>
                                   </Button>
                                 </>
-                                ) : (
-                                  <span className="text-[12px] text-tertiary">待负责人审批</span>
-                                )
                               ) : (
                                 <span
                                   style={reviewStatusTone(decision)}

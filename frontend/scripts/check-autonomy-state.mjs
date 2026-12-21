@@ -17,7 +17,7 @@ function load(relative, modules) {
   return mod.exports;
 }
 const dto = (team,revision=0) => ({team_id:team,revision,autonomy_level:'manual',capabilities:{teamMemory:false}});
-const api={get:async t=>dto(t),update:async(t,p,r)=>({...dto(t,r+1),...p}),policies:async()=>[],replay:async()=>[],decide:async()=>({})};
+const api={get:async t=>dto(t),update:async(t,p,r)=>({...dto(t,r+1),...p}),policies:async()=>[],replay:async()=>[],decide:async()=>({}),votePolicy:async()=>({status:'proposed',my_vote:'agree'}),withdrawPolicyVote:async()=>({status:'proposed',my_vote:null})};
 const core={};
 const modules={'@/services/api/httpClient':{ApiError},'@/services/api/botSettingsApi':{botSettingsApi:api},'@/services/registry':{services:{mode:'api',core}}};
 const botModule=load('stores/useBotSettingsStore.ts',modules),bot=botModule.useBotSettingsStore;
@@ -38,8 +38,9 @@ await bot.getState().load('someone','another',false,[],[]);stale.resolve({...dto
 assert.equal(bot.getState().teamId,'another');assert.equal(bot.getState().byTeam.team,undefined);
 botModule.clearBotSettingsSession();api.get=async()=>{throw new TypeError('offline')};
 await bot.getState().load('owner','team',true,[],[]);assert.equal(bot.getState().ready,false);assert.equal(Object.keys(bot.getState().byTeam).length,0);
-api.get=async t=>dto(t);let decisions=0;api.decide=async()=>{decisions++;};
-await bot.getState().load('member','team',false,[],[]);await bot.getState().decide({id:'x',project_id:'p'},'approve');assert.equal(decisions,0);
+api.get=async t=>dto(t);let decisions=0,policyVotes=0;api.decide=async()=>{decisions++;};api.votePolicy=async()=>{policyVotes++;return {id:'x',project_id:'p',status:'proposed',my_vote:'agree'};};
+await bot.getState().load('member','team',false,['p'],[]);await bot.getState().decide({id:'x',project_id:'p'},'approve');assert.equal(decisions,0);
+await bot.getState().votePolicy({id:'x',project_id:'p',status:'proposed',my_vote:null},'agree');assert.equal(policyVotes,1,'project member can vote on proposed policy');
 await bot.getState().load('owner','team',true,[],['p']);const policyDelay=deferred();api.decide=()=>policyDelay.promise;
 const mutation=bot.getState().decide({id:'x',project_id:'p'},'approve');botModule.clearBotSettingsSession();policyDelay.resolve({});await mutation;
 assert.equal(bot.getState().policies.length,0);assert.equal(bot.getState().userId,null);

@@ -87,6 +87,7 @@ export function ProjectPoliciesPage({
   busy,
   error,
   onDecide,
+  onVote,
 }: {
   tab: RulesTab;
   onTabChange?: (tab: RulesTab) => void;
@@ -101,6 +102,7 @@ export function ProjectPoliciesPage({
   busy: boolean;
   error: string | null;
   onDecide: (policy: ProjectPolicy, action: PolicyAction) => void;
+  onVote?: (policy: ProjectPolicy, vote: 'agree' | 'oppose') => void;
 }) {
   const [query, setQuery] = useState('');
   const [activePolicyId, setActivePolicyId] = useState<string | null>(null);
@@ -211,9 +213,9 @@ export function ProjectPoliciesPage({
               )}
             </div>
 
-            {isOwner && (
-              <div className="flex items-center gap-2.5 pt-2">
-                {isActive ? (
+            {isActive ? (
+              isOwner && (
+                <div className="flex items-center gap-2.5 pt-2">
                   <button
                     type="button"
                     disabled={busy}
@@ -229,40 +231,65 @@ export function ProjectPoliciesPage({
                   >
                     取消自动规则
                   </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      disabled={busy || !activePolicy.live}
-                      onClick={() => {
+                </div>
+              )
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <span className="text-[13px] text-secondary tabular-nums">
+                  {activePolicy.agree_count ?? 0} 赞成 · {activePolicy.oppose_count ?? 0} 反对
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={busy || !activePolicy.live}
+                    onClick={() => {
+                      if (onVote) onVote(activePolicy, 'agree');
+                      else {
                         onDecide(activePolicy, 'approve');
                         setActivePolicyId(null);
-                      }}
-                      style={{
-                        backgroundColor: 'var(--se-row-active)',
-                        borderColor: 'var(--se-divider)',
-                      }}
-                      className="rounded-lg border px-3.5 py-1.5 text-[13px] font-medium text-primary transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-                    >
-                      通过
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => {
+                      }
+                    }}
+                    style={{
+                      backgroundColor:
+                        activePolicy.my_vote === 'agree'
+                          ? 'var(--se-tl-green-bg)'
+                          : 'var(--se-row-active)',
+                      color:
+                        activePolicy.my_vote === 'agree'
+                          ? 'var(--se-tl-green-accent)'
+                          : undefined,
+                      borderColor: 'var(--se-divider)',
+                    }}
+                    className="rounded-lg border px-3.5 py-1.5 text-[13px] font-medium text-primary transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                  >
+                    {activePolicy.my_vote === 'agree' ? '已赞成' : '赞成'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (onVote) onVote(activePolicy, 'oppose');
+                      else {
                         onDecide(activePolicy, 'reject');
                         setActivePolicyId(null);
-                      }}
-                      style={{
-                        borderColor: 'var(--se-divider)',
-                        backgroundColor: 'var(--se-card-bg)',
-                      }}
-                      className="rounded-lg border px-3.5 py-1.5 text-[13px] text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-                    >
-                      拒绝
-                    </button>
-                  </>
-                )}
+                      }
+                    }}
+                    style={{
+                      backgroundColor:
+                        activePolicy.my_vote === 'oppose'
+                          ? 'var(--se-tl-coral-bg)'
+                          : 'var(--se-card-bg)',
+                      color:
+                        activePolicy.my_vote === 'oppose'
+                          ? 'var(--se-tl-coral-accent)'
+                          : undefined,
+                      borderColor: 'var(--se-divider)',
+                    }}
+                    className="rounded-lg border px-3.5 py-1.5 text-[13px] text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                  >
+                    {activePolicy.my_vote === 'oppose' ? '已反对' : '反对'}
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -471,8 +498,8 @@ export function ProjectPoliciesPage({
                         </div>
 
                         <div className="flex items-center justify-end gap-1.5 md:w-[132px] md:shrink-0">
-                          {isOwner ? (
-                            tab === 'active' ? (
+                          {tab === 'active' ? (
+                            isOwner ? (
                               <button
                                 type="button"
                                 disabled={busy}
@@ -486,40 +513,59 @@ export function ProjectPoliciesPage({
                                 取消
                               </button>
                             ) : (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={busy || !policy.live}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onDecide(policy, 'approve');
-                                  }}
-                                  style={{
-                                    backgroundColor: 'var(--se-row-active)',
-                                    borderColor: 'var(--se-divider)',
-                                  }}
-                                  className="h-7 rounded-lg border px-2.5 text-[12px] font-medium text-primary transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-                                >
-                                  通过
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onDecide(policy, 'reject');
-                                  }}
-                                  style={{ borderColor: 'var(--se-divider)' }}
-                                  className="h-7 rounded-lg border px-2.5 text-[12px] font-medium text-secondary transition-colors hover:bg-[var(--se-card-bg)] hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
-                                >
-                                  拒绝
-                                </button>
-                              </>
+                              <span className="text-[12px] text-tertiary">
+                                {POLICY_STATUS[policy.status]}
+                              </span>
                             )
                           ) : (
-                            <span className="text-[12px] text-tertiary">
-                              {POLICY_STATUS[policy.status]}
-                            </span>
+                            <>
+                              <button
+                                type="button"
+                                disabled={busy || !policy.live}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (onVote) onVote(policy, 'agree');
+                                  else onDecide(policy, 'approve');
+                                }}
+                                style={{
+                                  backgroundColor:
+                                    policy.my_vote === 'agree'
+                                      ? 'var(--se-tl-green-bg)'
+                                      : 'var(--se-row-active)',
+                                  color:
+                                    policy.my_vote === 'agree'
+                                      ? 'var(--se-tl-green-accent)'
+                                      : undefined,
+                                  borderColor: 'var(--se-divider)',
+                                }}
+                                className="h-7 rounded-lg border px-2.5 text-[12px] font-medium text-primary transition-opacity hover:opacity-85 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                              >
+                                {policy.my_vote === 'agree' ? '已赞成' : '赞成'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (onVote) onVote(policy, 'oppose');
+                                  else onDecide(policy, 'reject');
+                                }}
+                                style={{
+                                  backgroundColor:
+                                    policy.my_vote === 'oppose'
+                                      ? 'var(--se-tl-coral-bg)'
+                                      : undefined,
+                                  color:
+                                    policy.my_vote === 'oppose'
+                                      ? 'var(--se-tl-coral-accent)'
+                                      : undefined,
+                                  borderColor: 'var(--se-divider)',
+                                }}
+                                className="h-7 rounded-lg border px-2.5 text-[12px] font-medium text-secondary transition-colors hover:bg-[var(--se-card-bg)] hover:text-primary disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                              >
+                                {policy.my_vote === 'oppose' ? '已反对' : '反对'}
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>

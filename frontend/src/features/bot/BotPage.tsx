@@ -174,6 +174,22 @@ export function BotPage() {
     () => visiblePolicies.filter((p) => p.status === 'active').length,
     [visiblePolicies],
   );
+  const currentMember = useMemo(
+    () => activeTeam?.members.find((m) => m.userId === currentUser?.id) ?? null,
+    [activeTeam, currentUser],
+  );
+  const currentVoter = useMemo(
+    () =>
+      currentUser
+        ? {
+            userId: currentUser.id,
+            userName: currentMember?.name ?? currentUser.name,
+            avatarText: currentMember?.avatarText ?? currentUser.avatarText,
+            avatarColor: currentMember?.avatarColor ?? 'primary',
+          }
+        : undefined,
+    [currentUser, currentMember],
+  );
   const memberNames = useMemo(
     () => Object.fromEntries((activeTeam?.members ?? []).map((m) => [m.userId, m.name])),
     [activeTeam],
@@ -540,6 +556,7 @@ export function BotPage() {
             busy={bot.loading || bot.saving || bot.policyBusy}
             error={bot.policyError}
             onDecide={(policy, action) => void bot.decide(policy, action)}
+            onVote={(policy, vote) => void bot.votePolicy(policy, vote, currentVoter)}
           />
         </section>
       ) : (
