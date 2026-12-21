@@ -420,6 +420,7 @@ export function ScheduledPage() {
   const [searchQuery, setSearchQuery] = useState('');
 
   const [activeDecisionId, setActiveDecisionId] = useState<string | null>(null);
+  const [decisionDetailsById, setDecisionDetailsById] = useState<Record<string, ScheduledDecision>>({});
   const [disputing, setDisputing] = useState<ScheduledDecision | null>(null);
   const [disputeReason, setDisputeReason] = useState('');
   const [disputeError, setDisputeError] = useState<string | null>(null);
@@ -712,10 +713,56 @@ export function ScheduledPage() {
     });
   }, [visibleTasks, selectedProject, taskStatusFilter, taskKindFilter, searchQuery]);
 
-  const activeDecision = useMemo(
+  const baseActiveDecision = useMemo(
     () => (activeDecisionId ? visibleDecisions.find((d) => d.id === activeDecisionId) ?? null : null),
     [activeDecisionId, visibleDecisions],
   );
+
+  useEffect(() => {
+    setDecisionDetailsById({});
+  }, [teamKey, currentUser?.id]);
+
+  const baseActiveDecisionId = baseActiveDecision?.id ?? null;
+  const baseActiveDecisionIsRule = Boolean(baseActiveDecision?.rulePolicy);
+  const baseActiveDecisionStatus = baseActiveDecision?.status ?? null;
+  const baseActiveDecisionDigest = baseActiveDecision?.contentDigest ?? null;
+
+  useEffect(() => {
+    const api = services.core.scheduled;
+    if (!isDecisionsApi || !api || !baseActiveDecisionId || baseActiveDecisionIsRule) return;
+    let cancelled = false;
+    void api
+      .getDecision(baseActiveDecisionId)
+      .then((detail) => {
+        if (cancelled) return;
+        setDecisionDetailsById((prev) => ({ ...prev, [detail.id]: detail }));
+      })
+      .catch(() => {
+        // Keep list summary safely visible if detail lookup fails transiently.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isDecisionsApi,
+    teamKey,
+    currentUser?.id,
+    baseActiveDecisionId,
+    baseActiveDecisionIsRule,
+    baseActiveDecisionStatus,
+    baseActiveDecisionDigest,
+  ]);
+
+  const activeDecision = useMemo(() => {
+    if (!baseActiveDecision) return null;
+    if (baseActiveDecision.rulePolicy) return baseActiveDecision;
+    const detail = decisionDetailsById[baseActiveDecision.id];
+    if (!detail) return baseActiveDecision;
+    return {
+      ...baseActiveDecision,
+      impactWarnings: detail.impactWarnings ?? baseActiveDecision.impactWarnings,
+    };
+  }, [baseActiveDecision, decisionDetailsById]);
 
   const activeTask = useMemo(
     () => (activeTaskId ? visibleTasks.find((t) => t.id === activeTaskId) ?? null : null),
