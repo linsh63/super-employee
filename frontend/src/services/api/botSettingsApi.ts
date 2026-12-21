@@ -30,6 +30,9 @@ export const botSettingsApi = {
     method: 'PUT', body: JSON.stringify({ ...patch, expected_revision: revision }),
   }),
   policies: async (projectId: string) => (await apiRequest<{ items: ProjectPolicy[] }>(`/projects/${encodeURIComponent(projectId)}/autonomy/policies`, { cache: 'no-store' })).items,
+  replay: async (projectId: string) => (await apiRequest<{ items: ProjectPolicy[] }>(`/projects/${encodeURIComponent(projectId)}/autonomy/replay`, {
+    method: 'POST', body: JSON.stringify({}),
+  })).items,
   decide: (projectId: string, policyId: string, action: PolicyAction) => apiRequest<ProjectPolicy>(`/projects/${encodeURIComponent(projectId)}/autonomy/policies/${encodeURIComponent(policyId)}/decision`, {
     method: 'POST', body: JSON.stringify({ action }),
   }),

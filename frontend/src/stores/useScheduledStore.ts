@@ -35,7 +35,7 @@ export interface UpsertScheduledTaskInput {
   deliveryChannel: ScheduledDeliveryChannel;
 }
 
-const STORAGE_KEY = 'se_scheduled_v2';
+const STORAGE_KEY = 'se_scheduled_v4';
 export const DEFAULT_APPROVAL_THRESHOLD = 2;
 
 const WEEKDAY_LABELS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
@@ -270,6 +270,25 @@ export function createSeedScheduledData(teamId: string): ScheduledTeamData {
           },
         ],
         createdAt: '2026-12-16 10:45',
+      },
+      {
+        id: 'dec-auto-travel-standard',
+        teamId,
+        projectId: 'proj-campaign-finance',
+        projectName: '大促预算与费控',
+        title: '差旅住宿标准维持一线城市 600 元/晚，二线城市 450 元/晚',
+        summary: '顾明远在群聊中同步了最新常规差旅住宿标准，命中已启用自动规则并直接生效。',
+        sourceKind: 'group_chat',
+        sourceLabel: '群聊记录',
+        sourceTitle: '大促预算与费控 · 资料同步群',
+        sourceSnippet: '常规差旅住宿标准按最新口径执行：一线城市 600 元/晚，二线城市 450 元/晚。',
+        approvalThreshold: DEFAULT_APPROVAL_THRESHOLD,
+        status: 'approved',
+        approvalMode: 'auto_policy',
+        policyId: 'demo-policy-finance-travel',
+        votes: [],
+        createdAt: '2026-12-17 16:10',
+        resolvedAt: '2026-12-17 16:10',
       },
       {
         id: 'dec-flagship-extend',
@@ -668,7 +687,34 @@ export const useScheduledStore = create<ScheduledState>((set, get) => ({
   votingIds: {},
 
   async disputeReview(teamId, reviewId, reason) {
-    if (!isDecisionsApiMode() || !services.core.scheduled) return { error: '离线演示不支持发起异议' };
+    if (!isDecisionsApiMode() || !services.core.scheduled) {
+      const current = getOrSeed(get().byTeam, teamId);
+      const target = current.decisions.find(d => d.id === reviewId);
+      if (!target || target.status !== 'approved' || target.approvalMode !== 'auto_policy' || target.disputedAt) {
+        return { error: '该记录暂不支持撤销' };
+      }
+      const replacementId = `recheck-${reviewId}-${Date.now().toString(36)}`;
+      const reopened: ScheduledDecision = {
+        ...target,
+        id: replacementId,
+        status: 'pending',
+        approvalMode: 'manual_vote',
+        policyId: null,
+        disputedAt: null,
+        disputeReason: null,
+        votes: [],
+        createdAt: nowStamp(),
+        resolvedAt: undefined,
+      };
+      const updatedDecisions = [
+        reopened,
+        ...current.decisions.map(d => d.id === reviewId ? { ...d, disputedAt: nowStamp(), disputeReason: reason } : d),
+      ];
+      const nextByTeam = { ...get().byTeam, [teamId]: { ...current, decisions: updatedDecisions } };
+      writeStoredData(nextByTeam);
+      set({ byTeam: nextByTeam });
+      return { replacementId };
+    }
     if (get().votingIds[reviewId]) return { error: '该事项正在处理，请稍后重试' };
     const epoch = decisionsSessionEpoch;
     bumpDecisionRequestSeq(teamId);

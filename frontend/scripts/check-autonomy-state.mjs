@@ -17,7 +17,7 @@ function load(relative, modules) {
   return mod.exports;
 }
 const dto = (team,revision=0) => ({team_id:team,revision,autonomy_level:'manual',capabilities:{teamMemory:false}});
-const api={get:async t=>dto(t),update:async(t,p,r)=>({...dto(t,r+1),...p}),policies:async()=>[],decide:async()=>({})};
+const api={get:async t=>dto(t),update:async(t,p,r)=>({...dto(t,r+1),...p}),policies:async()=>[],replay:async()=>[],decide:async()=>({})};
 const core={};
 const modules={'@/services/api/httpClient':{ApiError},'@/services/api/botSettingsApi':{botSettingsApi:api},'@/services/registry':{services:{mode:'api',core}}};
 const botModule=load('stores/useBotSettingsStore.ts',modules),bot=botModule.useBotSettingsStore;
@@ -51,6 +51,12 @@ assert.equal(mapped.approvalMode,'auto_policy');assert.equal(mapped.policyId,'po
 const policyView=load('features/bot/ProjectPolicies.tsx',{});
 assert.equal(policyView.policyActions({status:'tripped',cooldown_cleared_at:null})[0].action,'clear_cooldown');
 assert.equal(policyView.policyActions({status:'revoked'}).length,0);
+assert.equal(typeof policyView.ProjectPoliciesPage,'function');
+let replays=0;api.replay=async()=>{replays++;return []};
+await bot.getState().load('owner','team',true,['p','other'],['p']);
+await bot.getState().replayOwnedProjects();assert.equal(replays,1,'only owned projects trigger replay');
+await bot.getState().load('member','team',false,['p'],[]);
+await bot.getState().replayOwnedProjects();assert.equal(replays,1,'non-owner cannot trigger replay');
 core.scheduled={listDecisions:async()=>[],disputeReview:async()=>({review_id:'old',replacement_review_id:'new'})};
 const sm=load('stores/useScheduledStore.ts',{'@/services/registry':{services:{mode:'api',core}},'@/services/api/httpClient':{ApiError},'@/services/api/scheduledApi':scheduledApi});
 const store=sm.useScheduledStore;store.getState().ensureTeamSeed('t');

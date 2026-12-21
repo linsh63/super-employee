@@ -88,13 +88,15 @@ function normalizeAvatarColor(raw?: string): TeamMember['avatarColor'] {
 }
 
 function normalizeSourceKind(raw?: string): ScheduledDecisionSourceKind {
-  if (raw === 'group_chat' || raw === 'meeting' || raw === 'document') return raw;
+  if (raw === 'group_chat' || raw === 'meeting' || raw === 'document' || raw === 'auto_rule') return raw;
+  if (raw === 'policy' || raw === 'autonomy_policy') return 'auto_rule';
   return 'document';
 }
 
 function sourceKindLabel(kind: ScheduledDecisionSourceKind): string {
   if (kind === 'meeting') return '会议纪要';
   if (kind === 'group_chat') return '群聊记录';
+  if (kind === 'auto_rule') return '自动规则';
   return '文档';
 }
 
@@ -197,9 +199,9 @@ export function describeScheduledApiError(error: unknown): { message: string; sh
       case 'review_index_not_ready':
         return { message: '该候选正在完成索引，请稍后再试', shouldReload: true };
       case 'already_disputed':
-        return { message: '该审单已发起异议，正在刷新', shouldReload: true };
+        return { message: '该记录已撤销，正在刷新', shouldReload: true };
       case 'review_not_auto_approved':
-        return { message: '当前审单不能发起异议，正在刷新', shouldReload: true };
+        return { message: '仅自动生效的记录支持撤销，正在刷新', shouldReload: true };
       case 'review_locked':
         return { message: '该决议已完成并锁定，无法修改表态', shouldReload: true };
       case 'stale_review_base':

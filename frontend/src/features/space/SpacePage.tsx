@@ -32,6 +32,7 @@ import { Markdown } from '@openai/apps-sdk-ui/components/Markdown';
 import { Menu } from '@openai/apps-sdk-ui/components/Menu';
 import { Popover } from '@openai/apps-sdk-ui/components/Popover';
 import { ShimmerText } from '@openai/apps-sdk-ui/components/ShimmerText';
+import { SidebarListSearch } from '@/components/sidebar/SidebarListSearch';
 import { TeamSwitcherMenu } from '@/components/team/TeamSwitcherMenu';
 import { WysiwygDocEditor } from '@/features/space/WysiwygDocEditor';
 import { services } from '@/services/registry';
@@ -305,6 +306,7 @@ export function SpacePage() {
 
   // 侧边栏与列表交互态
   const [searchQuery, setSearchQuery] = useState('');
+  const [projectQuery, setProjectQuery] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('list');
@@ -765,6 +767,12 @@ export function SpacePage() {
     }
   };
 
+  useEffect(() => {
+    setProjectQuery(null);
+  }, [spaceTeamId, spaceUserId]);
+
+  const projectKeyword = (projectQuery ?? '').trim().toLowerCase();
+
   const renderSidebarTagSection = (
     scope: SpaceTagScope,
     sectionTitle: string,
@@ -773,32 +781,45 @@ export function SpacePage() {
     const isPersonal = scope === 'personal';
     const IconComp = isPersonal ? TagIcon : Folder;
     const isAddingHere = isPersonal && addingTagScope === scope;
+    const visibleTags = !isPersonal && projectKeyword
+      ? tagList.filter((tag) => tag.toLowerCase().includes(projectKeyword))
+      : tagList;
+    const showGeneralScope = !isPersonal && (!projectKeyword || '通用'.includes(projectKeyword));
 
     return (
       <>
         <div className="mt-5 mb-1.5 flex items-center justify-between px-4">
-          <span className="text-[13px] font-medium text-tertiary">{sectionTitle}</span>
-          {isPersonal && (
-            <button
-              type="button"
-              aria-label="新建 Tag"
-              disabled={!spaceReady}
-              title="新建 Tag"
-              onClick={() => {
-                setAddingTagScope('personal');
-                setNewTagDraft('');
-                window.setTimeout(() => newTagInputRef.current?.focus(), 20);
-              }}
-              className="-mr-0.5 flex size-6 items-center justify-center rounded-md text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
-            >
-              <Plus className="size-[16px]" />
-            </button>
+          {!isPersonal ? (
+            <SidebarListSearch
+              label={sectionTitle}
+              searchLabel="搜索项目"
+              query={projectQuery}
+              onChange={setProjectQuery}
+            />
+          ) : (
+            <>
+              <span className="text-[13px] font-medium text-tertiary">{sectionTitle}</span>
+              <button
+                type="button"
+                aria-label="新建 Tag"
+                disabled={!spaceReady}
+                title="新建 Tag"
+                onClick={() => {
+                  setAddingTagScope('personal');
+                  setNewTagDraft('');
+                  window.setTimeout(() => newTagInputRef.current?.focus(), 20);
+                }}
+                className="-mr-0.5 flex size-6 items-center justify-center rounded-md text-tertiary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary cursor-pointer"
+              >
+                <Plus className="size-[16px]" />
+              </button>
+            </>
           )}
         </div>
 
         <div className="space-y-0.5 px-2">
           {/* Project 分组顶部：内置「通用」，以 Globe 图标与虚线分隔和具体项目区分 */}
-          {!isPersonal && (
+          {showGeneralScope && (
             <>
               <div
                 style={{
@@ -834,7 +855,7 @@ export function SpacePage() {
                 </button>
               </div>
 
-              {tagList.length > 0 && (
+              {visibleTags.length > 0 && (
                 <div
                   aria-hidden="true"
                   style={{ borderColor: 'var(--se-divider)' }}
@@ -870,16 +891,22 @@ export function SpacePage() {
             </div>
           )}
 
-          {tagList.length === 0 && !isAddingHere ? (
-            <div className="px-2.5 py-1.5 text-[12px] text-tertiary">
-              {!tagsReady && spaceFailed ? (
-                <button type="button" onClick={retrySpace} className="hover:underline">加载失败，点击重试</button>
-              ) : !tagsReady && (!teamsReady || spaceTeamId) ? (
-                <span role="status">{isPersonal ? '正在加载标签…' : '正在加载项目…'}</span>
-              ) : isPersonal ? '点击 + 新建 Tag' : '暂未加入项目权限群'}
-            </div>
+          {visibleTags.length === 0 && !isAddingHere ? (
+            !isPersonal && projectKeyword ? (
+              !showGeneralScope ? (
+                <div className="px-2.5 py-1.5 text-[12px] text-tertiary">未找到匹配项目</div>
+              ) : null
+            ) : (
+              <div className="px-2.5 py-1.5 text-[12px] text-tertiary">
+                {!tagsReady && spaceFailed ? (
+                  <button type="button" onClick={retrySpace} className="hover:underline">加载失败，点击重试</button>
+                ) : !tagsReady && (!teamsReady || spaceTeamId) ? (
+                  <span role="status">{isPersonal ? '正在加载标签…' : '正在加载项目…'}</span>
+                ) : isPersonal ? '点击 + 新建 Tag' : '暂未加入项目权限群'}
+              </div>
+            )
           ) : (
-            tagList.map((tag) => {
+            visibleTags.map((tag) => {
               const menuKey = `${scope}:${tag}`;
               const isSelected =
                 !activeItemId &&

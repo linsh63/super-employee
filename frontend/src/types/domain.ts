@@ -443,7 +443,7 @@ export interface SpaceItem {
 /** Scheduled 模块：机器人自动识别的项目待决议事项（赞同 - 反对 >= approvalThreshold 自动通过） */
 export type ScheduledDecisionChoice = 'approve' | 'reject';
 export type ScheduledDecisionStatus = 'pending' | 'approved' | 'rejected' | 'superseded';
-export type ScheduledDecisionSourceKind = 'group_chat' | 'meeting' | 'document';
+export type ScheduledDecisionSourceKind = 'group_chat' | 'meeting' | 'document' | 'auto_rule';
 
 export interface ScheduledDecisionVote {
   userId: string;
@@ -497,6 +497,15 @@ export interface ScheduledDecision {
   disputedBy?: string | null;
   disputeReason?: string | null;
   impactWarnings?: ScheduledImpactWarning[];
+  /** 若该条决议对应 Bot 自动规则（提权审批或已生效规则），关联策略元信息 */
+  rulePolicy?: {
+    id: string;
+    projectId: string;
+    authorizedUserName: string;
+    status: 'proposed' | 'active' | 'paused' | 'tripped' | 'rejected' | 'revoked';
+    live: boolean;
+    replayTruePositive?: number;
+  };
 }
 
 /** Scheduled 模块：成员配置的定时任务（定时提醒 / 定时周报 / 变更监测 / 自定义） */

@@ -32,9 +32,12 @@ import {
 } from '@openai/apps-sdk-ui/components/Icon';
 import { Input } from '@openai/apps-sdk-ui/components/Input';
 import { Menu } from '@openai/apps-sdk-ui/components/Menu';
+import { SidebarListSearch } from '@/components/sidebar/SidebarListSearch';
 import { TeamSwitcherMenu } from '@/components/team/TeamSwitcherMenu';
 import { services } from '@/services/registry';
+import type { ProjectPolicy } from '@/services/api/botSettingsApi';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { useBotSettingsStore } from '@/stores/useBotSettingsStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
 import {
   countDecisionVotes,
@@ -151,6 +154,7 @@ function TaskKindIcon({ kind, className = 'size-[16px]' }: { kind: ScheduledTask
 function sourceKindLabel(kind: ScheduledDecisionSourceKind): string {
   if (kind === 'meeting') return '会议纪要';
   if (kind === 'group_chat') return '群聊记录';
+  if (kind === 'auto_rule') return '自动规则';
   return '文档';
 }
 
@@ -163,6 +167,7 @@ function SourceKindIcon({
 }) {
   if (kind === 'meeting') return <Video className={className} />;
   if (kind === 'group_chat') return <Chat className={className} />;
+  if (kind === 'auto_rule') return <Bolt className={className} />;
   return <FileDocument className={className} />;
 }
 
@@ -329,19 +334,56 @@ function upcomingIsoDates(count = 14): string[] {
 }
 
 function reviewStatusLabel(decision: ScheduledDecision): string {
-  if (decision.disputedAt) return '已异议';
-  if (decision.status === 'approved' && decision.approvalMode === 'auto_policy') return '自动通过（知悉）';
+  if (decision.rulePolicy) {
+    if (decision.rulePolicy.status === 'active') return '已生效';
+    if (decision.rulePolicy.status === 'proposed') return '待处理';
+    if (decision.rulePolicy.status === 'rejected') return '未通过';
+    return '已取消';
+  }
+  if (decision.disputedAt) return '已撤销';
+  if (decision.status === 'approved' && decision.approvalMode === 'auto_policy') return '自动生效';
   return decision.status === 'approved' ? '已通过' : decision.status === 'rejected' ? '未通过' : decision.status === 'superseded' ? '已失效' : '待处理';
 }
+
+function reviewStatusTone(decision: ScheduledDecision): { backgroundColor: string; color: string } {
+  if (decision.rulePolicy) {
+    if (decision.rulePolicy.status === 'active') {
+      return { backgroundColor: 'var(--se-tl-green-bg)', color: 'var(--se-tl-green-accent)' };
+    }
+    if (decision.rulePolicy.status === 'rejected') {
+      return { backgroundColor: 'var(--se-tl-coral-bg)', color: 'var(--se-tl-coral-accent)' };
+    }
+    return { backgroundColor: 'var(--se-row-active)', color: 'var(--color-text-secondary)' };
+  }
+  if (decision.disputedAt || decision.status === 'rejected') {
+    return { backgroundColor: 'var(--se-tl-coral-bg)', color: 'var(--se-tl-coral-accent)' };
+  }
+  if (decision.status === 'approved') {
+    return { backgroundColor: 'var(--se-tl-green-bg)', color: 'var(--se-tl-green-accent)' };
+  }
+  return { backgroundColor: 'var(--se-row-active)', color: 'var(--color-text-secondary)' };
+}
+
 function ImpactWarnings({ decision }: { decision: ScheduledDecision }) {
   if (!decision.impactWarnings?.length) return null;
-  return <div className="mt-2 text-[12px] leading-relaxed text-secondary"><span>关联文档待核对：</span>{decision.impactWarnings.map(w => <p key={w.sourceId}>{w.name ?? '关联文档'}{w.summary ? ` · ${w.summary}` : ''}</p>)}</div>;
+  return (
+    <div className="space-y-1 text-[12.5px] leading-relaxed text-secondary">
+      <p className="text-tertiary">关联影响文档</p>
+      {decision.impactWarnings.map((w) => (
+        <p key={w.sourceId}>
+          <span className="text-primary">{w.name ?? '关联文档'}</span>
+          {w.summary ? ` · ${w.summary}` : ''}
+        </p>
+      ))}
+    </div>
+  );
 }
 
 export function ScheduledPage() {
   const navigate = useNavigate();
   const currentUser = useAuthStore((s) => s.currentUser);
   const { teams, activeTeamId, loadedForUserId, loadTeams } = useTeamStore();
+  const bot = useBotSettingsStore();
   const {
     byTeam,
     decisionsLoadingByTeam,
@@ -370,6 +412,7 @@ export function ScheduledPage() {
 
   const [section, setSection] = useState<ScheduledNavSection>('decisions');
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
+  const [projectQuery, setProjectQuery] = useState<string | null>(null);
   const [decisionTab, setDecisionTab] = useState<DecisionTab>('pending');
   const [decisionSourceFilter, setDecisionSourceFilter] = useState<DecisionSourceFilter>('all');
   const [taskStatusFilter, setTaskStatusFilter] = useState<TaskStatusFilter>('all');
@@ -431,6 +474,11 @@ export function ScheduledPage() {
     [teams, activeTeamId],
   );
   const teamKey = activeTeam?.id ?? (isDecisionsApi ? '' : 'team-ecommerce-demo');
+  const canEditBot = isTeamAdminRole(getMemberRole(activeTeam, currentUser?.id));
+  const ownerProjectIds = currentUser?.ownedProjectIds ?? [];
+  const botProjectKey = activeTeam?.projects.map((p) => p.id).sort().join(',') ?? '';
+  const botOwnerKey = ownerProjectIds.slice().sort().join(',');
+  const botScopeReady = bot.userId === currentUser?.id && bot.teamId === teamKey && bot.ready;
 
   useEffect(() => {
     if (!teamKey) return;
@@ -441,7 +489,30 @@ export function ScheduledPage() {
   }, [teamKey, ensureTeamSeed, isDecisionsApi, loadDecisions]);
 
   useEffect(() => {
+    if (!currentUser || !teamKey || loadedForUserId !== currentUser.id) return;
+    void useBotSettingsStore
+      .getState()
+      .load(
+        currentUser.id,
+        teamKey,
+        canEditBot,
+        botProjectKey ? botProjectKey.split(',') : [],
+        botOwnerKey ? botOwnerKey.split(',') : [],
+      );
+  }, [
+    currentUser?.id,
+    teamKey,
+    canEditBot,
+    botProjectKey,
+    botOwnerKey,
+    loadedForUserId,
+    currentUser?.accessRevision,
+    currentUser?.teamRevision,
+  ]);
+
+  useEffect(() => {
     setSelectedProject(null);
+    setProjectQuery(null);
     setDisputing(null); setDisputeReason(''); setDisputeError(null); setDisputeBusy(false);
     setActiveDecisionId(null);
     setActiveTaskId(null);
@@ -471,15 +542,99 @@ export function ScheduledPage() {
   }, [activeTeam, currentUser]);
 
   const visibleProjectSet = useMemo(() => new Set(visibleProjectNames), [visibleProjectNames]);
+  const projectKeyword = (projectQuery ?? '').trim().toLowerCase();
+  const filteredSidebarProjects = useMemo(
+    () =>
+      projectKeyword
+        ? visibleProjectNames.filter((name) => name.toLowerCase().includes(projectKeyword))
+        : visibleProjectNames,
+    [visibleProjectNames, projectKeyword],
+  );
+  const showSidebarGeneralScope = !projectKeyword || '通用'.includes(projectKeyword);
+
+  const policyById = useMemo(() => {
+    const map = new Map<string, ProjectPolicy>();
+    if (!botScopeReady) return map;
+    for (const p of bot.policies) map.set(p.id, p);
+    return map;
+  }, [botScopeReady, bot.policies]);
 
   const visibleDecisions = useMemo(() => {
     if (!activeTeam || !currentUser) return [];
     // API 模式下后端已严格按当前登录成员的真实项目/来源读权过滤，前端不再二次丢弃
-    if (isDecisionsApi) return teamData.decisions;
-    return teamData.decisions.filter(
-      (d) => d.projectName === GENERAL_SCOPE_TAG || visibleProjectSet.has(d.projectName),
+    const base = isDecisionsApi
+      ? teamData.decisions
+      : teamData.decisions.filter(
+          (d) => d.projectName === GENERAL_SCOPE_TAG || visibleProjectSet.has(d.projectName),
+        );
+
+    const existingRulePolicyIds = new Set(
+      base
+        .filter((d) => d.sourceKind === 'auto_rule' && d.policyId)
+        .map((d) => d.policyId as string),
     );
-  }, [activeTeam, currentUser, isDecisionsApi, teamData.decisions, visibleProjectSet]);
+    const projectNames: Record<string, string> = {};
+    if (activeTeam.sharedProjectId) projectNames[activeTeam.sharedProjectId] = GENERAL_SCOPE_TAG;
+    for (const p of activeTeam.projects) projectNames[p.id] = p.name;
+    const memberNames = Object.fromEntries(activeTeam.members.map((m) => [m.userId, m.name]));
+
+    const policyDecisions: ScheduledDecision[] = (botScopeReady ? bot.policies : [])
+      .filter((p) => !existingRulePolicyIds.has(p.id))
+      .map((p): ScheduledDecision => {
+        const projectName = projectNames[p.project_id] ?? GENERAL_SCOPE_TAG;
+        const memberName = memberNames[p.authorized_user_id] ?? p.authorized_user_id;
+        const mappedStatus: ScheduledDecision['status'] =
+          p.status === 'proposed'
+            ? 'pending'
+            : p.status === 'active'
+              ? 'approved'
+              : p.status === 'rejected'
+                ? 'rejected'
+                : 'superseded';
+        return {
+          id: `policy:${p.id}`,
+          teamId: teamKey,
+          projectId: p.project_id,
+          projectName,
+          title: p.scope_label,
+          summary: p.summary,
+          sourceKind: 'auto_rule',
+          sourceLabel: '自动规则',
+          sourceTitle: `仅放行 ${memberName}`,
+          sourceSnippet: p.summary,
+          approvalThreshold: 1,
+          status: mappedStatus,
+          votes: [],
+          createdAt: '',
+          policyId: p.id,
+          rulePolicy: {
+            id: p.id,
+            projectId: p.project_id,
+            authorizedUserName: memberName,
+            status: p.status,
+            live: p.live,
+            replayTruePositive: p.replay_metrics?.replay_true_positive,
+          },
+        };
+      })
+      .filter(
+        (d) =>
+          isDecisionsApi ||
+          d.projectName === GENERAL_SCOPE_TAG ||
+          visibleProjectSet.has(d.projectName),
+      );
+
+    return [...policyDecisions, ...base];
+  }, [
+    activeTeam,
+    currentUser,
+    isDecisionsApi,
+    teamData.decisions,
+    visibleProjectSet,
+    botScopeReady,
+    bot.policies,
+    teamKey,
+  ]);
 
   const visibleTasks = useMemo(() => {
     if (!activeTeam || !currentUser) return [];
@@ -504,9 +659,15 @@ export function ScheduledPage() {
     const q = searchQuery.trim().toLowerCase();
     return visibleDecisions.filter((d) => {
       if (selectedProject && d.projectName !== selectedProject) return false;
-      if (decisionSourceFilter !== 'all' && d.sourceKind !== decisionSourceFilter) return false;
+      if (decisionSourceFilter !== 'all') {
+        if (decisionSourceFilter === 'auto_rule') {
+          if (d.sourceKind !== 'auto_rule' && d.approvalMode !== 'auto_policy') return false;
+        } else if (d.sourceKind !== decisionSourceFilter) {
+          return false;
+        }
+      }
       if (q) {
-        const hay = `${d.title} ${d.summary} ${d.projectName} ${d.sourceTitle}`.toLowerCase();
+        const hay = `${d.title} ${d.summary} ${d.projectName} ${d.sourceTitle} ${d.rulePolicy?.authorizedUserName ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -554,6 +715,30 @@ export function ScheduledPage() {
 
   const handleVote = async (decision: ScheduledDecision, choice: 'approve' | 'reject') => {
     if (!currentUser || !teamKey) return;
+    if (decision.rulePolicy) {
+      const policy = policyById.get(decision.rulePolicy.id);
+      if (!policy) return;
+      if (!ownerProjectIds.includes(policy.project_id)) {
+        setToastNotice({ text: '仅项目负责人可审批该自动规则' });
+        return;
+      }
+      await bot.decide(policy, choice === 'approve' ? 'approve' : 'reject');
+      const err = useBotSettingsStore.getState().policyError;
+      if (err) {
+        setToastNotice({ text: err });
+        return;
+      }
+      setToastNotice({
+        text: choice === 'approve' ? '已通过，自动规则已生效' : '已拒绝该自动规则',
+        actionLabel: '查看',
+        onAction: () => {
+          setActiveDecisionId(null);
+          setDecisionTab('resolved');
+          setToastNotice(null);
+        },
+      });
+      return;
+    }
     const prevStatus = decision.status;
     const voter = {
       userId: currentUser.id,
@@ -771,41 +956,52 @@ export function ScheduledPage() {
         </button>
       </div>
 
-      {/* 按项目筛选（与 Space 侧边栏保持一致） */}
+      {/* 按项目筛选（与 Space / Team 侧边栏保持一致） */}
       <div className="flex-1 overflow-y-auto pt-4 pb-4">
-        <div className="px-4 pb-1.5 text-[13px] font-medium text-tertiary">Project</div>
+        <div className="flex items-center px-4 pb-1.5">
+          <SidebarListSearch
+            label="Project"
+            searchLabel="搜索项目"
+            query={projectQuery}
+            onChange={setProjectQuery}
+          />
+        </div>
         <div className="space-y-0.5 px-2">
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedProject((prev) => (prev === GENERAL_SCOPE_TAG ? null : GENERAL_SCOPE_TAG));
-              setActiveDecisionId(null);
-              setActiveTaskId(null);
-              closeMobileDrawer();
-            }}
-            style={{
-              backgroundColor: selectedProject === GENERAL_SCOPE_TAG ? 'var(--se-row-active)' : undefined,
-              color: selectedProject === GENERAL_SCOPE_TAG ? 'var(--se-sidebar-title)' : 'var(--se-sidebar-item)',
-            }}
-            className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13.5px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
-          >
-            <Globe
-              className={`size-[14px] shrink-0 ${
-                selectedProject === GENERAL_SCOPE_TAG ? 'text-primary' : 'text-secondary'
-              }`}
-            />
-            <span className="truncate font-medium">通用</span>
-          </button>
+          {showSidebarGeneralScope && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedProject((prev) => (prev === GENERAL_SCOPE_TAG ? null : GENERAL_SCOPE_TAG));
+                  setActiveDecisionId(null);
+                  setActiveTaskId(null);
+                  closeMobileDrawer();
+                }}
+                style={{
+                  backgroundColor: selectedProject === GENERAL_SCOPE_TAG ? 'var(--se-row-active)' : undefined,
+                  color: selectedProject === GENERAL_SCOPE_TAG ? 'var(--se-sidebar-title)' : 'var(--se-sidebar-item)',
+                }}
+                className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13.5px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+              >
+                <Globe
+                  className={`size-[14px] shrink-0 ${
+                    selectedProject === GENERAL_SCOPE_TAG ? 'text-primary' : 'text-secondary'
+                  }`}
+                />
+                <span className="truncate font-medium">通用</span>
+              </button>
 
-          {visibleProjectNames.length > 0 && (
-            <div
-              aria-hidden="true"
-              style={{ borderColor: 'var(--se-divider)' }}
-              className="mx-2.5 my-1.5 border-t border-dashed"
-            />
+              {filteredSidebarProjects.length > 0 && (
+                <div
+                  aria-hidden="true"
+                  style={{ borderColor: 'var(--se-divider)' }}
+                  className="mx-2.5 my-1.5 border-t border-dashed"
+                />
+              )}
+            </>
           )}
 
-          {visibleProjectNames.map((projName) => {
+          {filteredSidebarProjects.map((projName) => {
             const isSelected = selectedProject === projName;
             return (
               <button
@@ -832,6 +1028,10 @@ export function ScheduledPage() {
               </button>
             );
           })}
+
+          {projectKeyword && !showSidebarGeneralScope && filteredSidebarProjects.length === 0 && (
+            <div className="px-2.5 py-1.5 text-[12px] text-tertiary">未找到匹配项目</div>
+          )}
         </div>
       </div>
     </div>
@@ -946,25 +1146,49 @@ export function ScheduledPage() {
                       {activeDecision.title}
                     </h1>
                   </div>
-                  <span
-                    style={{
-                      backgroundColor:
-                        activeDecision.status === 'approved'
-                          ? 'var(--se-tl-green-bg)'
-                          : activeDecision.status === 'rejected'
-                            ? 'var(--se-tl-coral-bg)'
-                            : 'var(--se-row-active)',
-                      color:
-                        activeDecision.status === 'approved'
-                          ? 'var(--se-tl-green-accent)'
-                          : activeDecision.status === 'rejected'
-                            ? 'var(--se-tl-coral-accent)'
-                            : 'var(--color-text-secondary)',
-                    }}
-                    className="shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-medium"
-                  >
-                    {reviewStatusLabel(activeDecision)}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {activeDecision.rulePolicy?.status === 'active' &&
+                      ownerProjectIds.includes(activeDecision.rulePolicy.projectId) && (
+                        <Button
+                          variant="ghost"
+                          color="secondary"
+                          size="sm"
+                          disabled={bot.policyBusy}
+                          onClick={async () => {
+                            const policy = policyById.get(activeDecision.rulePolicy!.id);
+                            if (!policy) return;
+                            await bot.decide(policy, 'revoke');
+                            const err = useBotSettingsStore.getState().policyError;
+                            setToastNotice({ text: err ?? '已取消该自动规则' });
+                          }}
+                        >
+                          取消规则
+                        </Button>
+                      )}
+                    {activeDecision.status === 'approved' &&
+                      activeDecision.approvalMode === 'auto_policy' &&
+                      !activeDecision.disputedAt && (
+                        <Button
+                          variant="ghost"
+                          color="secondary"
+                          size="sm"
+                          disabled={isVoting}
+                          onClick={() => {
+                            setDisputing(activeDecision);
+                            setDisputeReason('');
+                            setDisputeError(null);
+                          }}
+                        >
+                          撤销
+                        </Button>
+                      )}
+                    <span
+                      style={reviewStatusTone(activeDecision)}
+                      className="shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-medium"
+                    >
+                      {reviewStatusLabel(activeDecision)}
+                    </span>
+                  </div>
                 </header>
 
                 <div className="flex-1 overflow-y-auto">
@@ -985,8 +1209,18 @@ export function ScheduledPage() {
                         </span>
                         <span>·</span>
                         <span>{sourceKindLabel(activeDecision.sourceKind)}</span>
-                        <span>·</span>
-                        <span>{activeDecision.createdAt}</span>
+                        {activeDecision.rulePolicy && (
+                          <>
+                            <span>·</span>
+                            <span>仅放行 {activeDecision.rulePolicy.authorizedUserName}</span>
+                          </>
+                        )}
+                        {activeDecision.createdAt && (
+                          <>
+                            <span>·</span>
+                            <span>{activeDecision.createdAt}</span>
+                          </>
+                        )}
                       </div>
                       <h2 className="mt-3 text-[20px] font-semibold leading-snug text-primary">
                         {activeDecision.title}
@@ -999,36 +1233,64 @@ export function ScheduledPage() {
                     </div>
 
                     <ImpactWarnings decision={activeDecision} />
-                    {activeDecision.disputedAt && <p className="text-[13px] text-secondary">已异议 · {activeDecision.disputeReason}</p>}
-                    {isDecisionsApi && activeDecision.status === 'approved' && activeDecision.approvalMode === 'auto_policy' && !activeDecision.disputedAt && <Button variant="soft" color="secondary" size="sm" disabled={isVoting} onClick={() => { setDisputing(activeDecision); setDisputeReason(''); setDisputeError(null); }}>发起异议</Button>}
+                    {activeDecision.disputedAt && (
+                      <p className="text-[12.5px] text-tertiary">
+                        已撤销{activeDecision.disputeReason ? ` · ${activeDecision.disputeReason}` : ''}
+                      </p>
+                    )}
                     {/* 表决操作区 */}
-                    <div
-                      style={{
-                        backgroundColor: 'var(--se-card-bg)',
-                        borderColor: 'var(--se-divider)',
-                      }}
-                      className="rounded-[14px] border p-4"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-4">
-                        <div>
-                          <div className="text-[13.5px] font-medium text-primary tabular-nums">
-                            {stats.approveCount} 赞成 · {stats.rejectCount} 反对
-                          </div>
-                          {activeDecision.resolvedAt && (
-                            <div className="mt-1 text-[12px] text-tertiary tabular-nums">
-                              {activeDecision.resolvedAt}
+                    {(() => {
+                      const isAutoApplied =
+                        activeDecision.approvalMode === 'auto_policy' &&
+                        stats.approveCount === 0 &&
+                        stats.rejectCount === 0;
+                      const rule = activeDecision.rulePolicy;
+                      const canApproveRule =
+                        !rule || ownerProjectIds.includes(rule.projectId);
+                      const statusLine = rule
+                        ? rule.status === 'proposed'
+                          ? rule.replayTruePositive
+                            ? `连续 ${rule.replayTruePositive} 次核验无误`
+                            : '待审批自动规则'
+                          : rule.status === 'active'
+                            ? '自动规则生效中'
+                            : rule.status === 'rejected'
+                              ? '自动规则未通过'
+                              : '自动规则已取消'
+                        : isAutoApplied
+                          ? activeDecision.disputedAt
+                            ? '自动规则已撤销'
+                            : '自动规则生效'
+                          : `${stats.approveCount} 赞成 · ${stats.rejectCount} 反对`;
+                      return (
+                        <div
+                          style={{
+                            backgroundColor: 'var(--se-card-bg)',
+                            borderColor: 'var(--se-divider)',
+                          }}
+                          className="rounded-[14px] border p-4"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-4">
+                            <div>
+                              <div className="text-[13.5px] font-medium text-primary tabular-nums">
+                                {statusLine}
+                              </div>
+                              {activeDecision.resolvedAt && (
+                                <div className="mt-1 text-[12px] text-tertiary tabular-nums">
+                                  {activeDecision.resolvedAt}
+                                </div>
+                              )}
                             </div>
-                          )}
-                        </div>
 
                         {activeDecision.status === 'pending' && (
+                          canApproveRule ? (
                           <div className="flex items-center gap-2">
                             <Button
                               variant={myChoice === 'approve' ? 'solid' : 'soft'}
                               color={myChoice === 'approve' ? 'primary' : 'secondary'}
                               size="sm"
                               pill={false}
-                              disabled={isVoting}
+                              disabled={isVoting || bot.policyBusy || Boolean(rule && !rule.live)}
                               className="rounded-lg"
                               onClick={() => void handleVote(activeDecision, 'approve')}
                             >
@@ -1044,7 +1306,7 @@ export function ScheduledPage() {
                               color={myChoice === 'reject' ? 'danger' : 'secondary'}
                               size="sm"
                               pill={false}
-                              disabled={isVoting}
+                              disabled={isVoting || bot.policyBusy}
                               className="rounded-lg"
                               onClick={() => void handleVote(activeDecision, 'reject')}
                             >
@@ -1056,13 +1318,20 @@ export function ScheduledPage() {
                               <span>{myChoice === 'reject' ? '已反对' : '反对'}</span>
                             </Button>
                           </div>
+                          ) : (
+                            <span className="text-[12.5px] text-tertiary">待项目负责人审批</span>
+                          )
                         )}
                       </div>
                     </div>
+                      );
+                    })()}
 
                     {/* 触发依据原文 */}
                     <div>
-                      <div className="mb-2 text-[13px] font-medium text-primary">识别依据</div>
+                      <div className="mb-2 text-[13px] font-medium text-primary">
+                        {activeDecision.rulePolicy ? '规则说明' : '识别依据'}
+                      </div>
                       <div
                         style={{
                           backgroundColor: 'var(--se-card-bg)',
@@ -1078,7 +1347,17 @@ export function ScheduledPage() {
                             />
                             <span className="truncate">{activeDecision.sourceTitle}</span>
                           </div>
-                          {activeDecision.sourceSpaceItemId && (
+                          {activeDecision.rulePolicy ? (
+                            <button
+                              type="button"
+                              onClick={() => navigate('/bot?view=rules')}
+                              style={{ color: 'var(--se-link-color)' }}
+                              className="inline-flex shrink-0 items-center gap-1 text-[12px] hover:underline cursor-pointer"
+                            >
+                              <span>在 Bot 中管理规则</span>
+                              <ExternalLink className="size-[12px]" />
+                            </button>
+                          ) : activeDecision.sourceSpaceItemId ? (
                             <button
                               type="button"
                               onClick={() => handleOpenSourceInSpace(activeDecision)}
@@ -1088,7 +1367,7 @@ export function ScheduledPage() {
                               <span>在 Space 中查看原文</span>
                               <ExternalLink className="size-[12px]" />
                             </button>
-                          )}
+                          ) : null}
                         </div>
                         <p className="mt-2.5 text-[13px] leading-[1.65] text-secondary">
                           {activeDecision.sourceSnippet}
@@ -1097,72 +1376,78 @@ export function ScheduledPage() {
                     </div>
 
                     {/* 成员表态记录 */}
-                    <div>
-                      <div className="mb-2 text-[13px] font-medium text-primary">
-                        成员表态记录（{activeDecision.votes.length}）
-                      </div>
-                      <div
-                        style={{
-                          backgroundColor: 'var(--se-card-bg)',
-                          borderColor: 'var(--se-divider)',
-                        }}
-                        className="overflow-hidden rounded-[14px] border"
-                      >
-                        {activeDecision.votes.length === 0 ? (
-                          <div className="px-4 py-6 text-center text-[13px] text-tertiary">
-                            暂无成员表态，点击上方「赞成」或「反对」参与决议
-                          </div>
-                        ) : (
-                          activeDecision.votes.map((vote, idx) => (
-                            <div
-                              key={vote.userId}
-                              style={{
-                                borderColor: 'var(--se-divider)',
-                              }}
-                              className={`flex items-center justify-between gap-3 px-4 py-3 ${
-                                idx < activeDecision.votes.length - 1 ? 'border-b' : ''
-                              }`}
-                            >
-                              <div className="flex min-w-0 items-center gap-2.5">
-                                <Avatar
-                                  name={vote.avatarText}
-                                  size={24}
-                                  variant="solid"
-                                  color={vote.avatarColor}
-                                />
-                                <span className="truncate text-[13.5px] font-medium text-primary">
-                                  {vote.userName}
-                                  {vote.userId === currentUser?.id && (
-                                    <span className="ml-1.5 text-[11.5px] font-normal text-tertiary">
-                                      (我)
-                                    </span>
-                                  )}
-                                </span>
-                              </div>
-                              <div className="flex shrink-0 items-center gap-3 text-[12px]">
-                                <span
-                                  style={{
-                                    color:
-                                      vote.choice === 'approve'
-                                        ? 'var(--se-tl-green-accent)'
-                                        : 'var(--se-tl-coral-accent)',
-                                  }}
-                                  className="inline-flex items-center gap-1 font-medium"
-                                >
-                                  {vote.choice === 'approve' ? (
-                                    <ThumbUp className="size-[13px]" />
-                                  ) : (
-                                    <ThumbDown className="size-[13px]" />
-                                  )}
-                                  <span>{vote.choice === 'approve' ? '赞成' : '反对'}</span>
-                                </span>
-                                <span className="text-tertiary tabular-nums">{vote.votedAt}</span>
-                              </div>
+                    {!activeDecision.rulePolicy &&
+                      !(
+                        activeDecision.approvalMode === 'auto_policy' &&
+                        activeDecision.votes.length === 0
+                      ) && (
+                      <div>
+                        <div className="mb-2 text-[13px] font-medium text-primary">
+                          成员表态记录（{activeDecision.votes.length}）
+                        </div>
+                        <div
+                          style={{
+                            backgroundColor: 'var(--se-card-bg)',
+                            borderColor: 'var(--se-divider)',
+                          }}
+                          className="overflow-hidden rounded-[14px] border"
+                        >
+                          {activeDecision.votes.length === 0 ? (
+                            <div className="px-4 py-6 text-center text-[13px] text-tertiary">
+                              暂无成员表态，点击上方「赞成」或「反对」参与决议
                             </div>
-                          ))
-                        )}
+                          ) : (
+                            activeDecision.votes.map((vote, idx) => (
+                              <div
+                                key={vote.userId}
+                                style={{
+                                  borderColor: 'var(--se-divider)',
+                                }}
+                                className={`flex items-center justify-between gap-3 px-4 py-3 ${
+                                  idx < activeDecision.votes.length - 1 ? 'border-b' : ''
+                                }`}
+                              >
+                                <div className="flex min-w-0 items-center gap-2.5">
+                                  <Avatar
+                                    name={vote.avatarText}
+                                    size={24}
+                                    variant="solid"
+                                    color={vote.avatarColor}
+                                  />
+                                  <span className="truncate text-[13.5px] font-medium text-primary">
+                                    {vote.userName}
+                                    {vote.userId === currentUser?.id && (
+                                      <span className="ml-1.5 text-[11.5px] font-normal text-tertiary">
+                                        (我)
+                                      </span>
+                                    )}
+                                  </span>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-3 text-[12px]">
+                                  <span
+                                    style={{
+                                      color:
+                                        vote.choice === 'approve'
+                                          ? 'var(--se-tl-green-accent)'
+                                          : 'var(--se-tl-coral-accent)',
+                                    }}
+                                    className="inline-flex items-center gap-1 font-medium"
+                                  >
+                                    {vote.choice === 'approve' ? (
+                                      <ThumbUp className="size-[13px]" />
+                                    ) : (
+                                      <ThumbDown className="size-[13px]" />
+                                    )}
+                                    <span>{vote.choice === 'approve' ? '赞成' : '反对'}</span>
+                                  </span>
+                                  <span className="text-tertiary tabular-nums">{vote.votedAt}</span>
+                                </div>
+                              </div>
+                            ))
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1414,6 +1699,7 @@ export function ScheduledPage() {
                           { value: 'document', label: '文档' },
                           { value: 'meeting', label: '会议纪要' },
                           { value: 'group_chat', label: '群聊记录' },
+                          { value: 'auto_rule', label: '自动规则' },
                         ] as Array<{ value: DecisionSourceFilter; label: string }>
                       ).map((opt) => (
                         <Menu.Item
@@ -1486,7 +1772,7 @@ export function ScheduledPage() {
               <div className="mt-5">
                 <div
                   style={{ borderColor: 'var(--se-divider)' }}
-                  className="hidden items-center gap-4 border-b pb-2.5 text-[12.5px] text-tertiary md:flex"
+                  className="hidden items-center gap-6 border-b pb-2.5 text-[12px] font-medium text-tertiary md:flex"
                 >
                   <div className="min-w-0 flex-1">Decision</div>
                   <div className="w-[164px] shrink-0">Votes</div>
@@ -1534,17 +1820,18 @@ export function ScheduledPage() {
                       const stats = countDecisionVotes(decision);
                       const myChoice = getMyDecisionChoice(decision, currentUser?.id);
                       const isVoting = Boolean(votingIds[decision.id]);
-                      const isMenuOpen = openRowMenuId === `dec:${decision.id}`;
+                      const isAutoApplied =
+                        decision.approvalMode === 'auto_policy' &&
+                        stats.approveCount === 0 &&
+                        stats.rejectCount === 0;
+                      const rule = decision.rulePolicy;
+                      const canApproveRule = !rule || ownerProjectIds.includes(rule.projectId);
                       return (
                         <div
                           key={decision.id}
-                          style={{
-                            borderColor: 'var(--se-divider)',
-                            backgroundColor: isMenuOpen ? 'var(--se-row-hover)' : undefined,
-                          }}
-                          className="group -mx-2.5 flex flex-col gap-3 rounded-[10px] border-b px-2.5 py-3.5 last:border-b-0 transition-[background-color] hover:bg-[var(--se-row-hover)] md:flex-row md:items-center md:gap-4"
+                          style={{ borderColor: 'var(--se-divider)' }}
+                          className="border-b py-1 last:border-b-0"
                         >
-                          {/* 决议标题与摘要 */}
                           <div
                             role="button"
                             tabIndex={0}
@@ -1555,149 +1842,118 @@ export function ScheduledPage() {
                                 setActiveDecisionId(decision.id);
                               }
                             }}
-                            className="flex min-w-0 flex-1 items-center gap-3.5 cursor-pointer outline-none"
+                            className="group -mx-2.5 flex flex-col gap-3 rounded-[10px] px-2.5 py-2.5 transition-[background-color] hover:bg-[var(--se-row-hover)] cursor-pointer outline-none md:flex-row md:items-center md:gap-6"
                           >
-                            <div
-                              style={{
-                                backgroundColor: 'var(--se-card-bg)',
-                                borderColor: 'var(--se-divider)',
-                              }}
-                              className="flex size-9 shrink-0 items-center justify-center rounded-[8px] border text-secondary"
-                            >
-                              <SourceKindIcon kind={decision.sourceKind} className="size-[16px]" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate text-[14px] font-medium leading-snug text-primary">
-                                {decision.title}
+                            {/* 决议标题与摘要 */}
+                            <div className="flex min-w-0 flex-1 items-center gap-3.5">
+                              <div
+                                style={{
+                                  backgroundColor: 'var(--se-card-bg)',
+                                  borderColor: 'var(--se-divider)',
+                                }}
+                                className="flex size-9 shrink-0 items-center justify-center rounded-[8px] border text-secondary"
+                              >
+                                <SourceKindIcon kind={decision.sourceKind} className="size-[16px]" />
                               </div>
-                              <ImpactWarnings decision={decision} />
-                              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-tertiary">
-                                <span className="tabular-nums">
-                                  {decision.createdAt} · {sourceKindLabel(decision.sourceKind)}
-                                </span>
-                                <span
-                                  style={{ backgroundColor: 'var(--se-row-active)' }}
-                                  className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[11px] text-secondary"
-                                >
-                                  {decision.projectName === GENERAL_SCOPE_TAG ? (
-                                    <Globe className="size-[9.5px] text-tertiary" />
-                                  ) : (
-                                    <Folder className="size-[9.5px] text-tertiary" />
-                                  )}
-                                  <span>{decision.projectName}</span>
-                                </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-[14px] font-medium leading-snug text-primary">
+                                  {decision.title}
+                                </div>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-tertiary">
+                                  <span className="tabular-nums">
+                                    {decision.createdAt ? `${decision.createdAt} · ` : ''}
+                                    {sourceKindLabel(decision.sourceKind)}
+                                    {rule ? ` · 仅放行 ${rule.authorizedUserName}` : ''}
+                                  </span>
+                                  <span
+                                    style={{ backgroundColor: 'var(--se-row-active)' }}
+                                    className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[11px] text-secondary"
+                                  >
+                                    {decision.projectName === GENERAL_SCOPE_TAG ? (
+                                      <Globe className="size-[9.5px] text-tertiary" />
+                                    ) : (
+                                      <Folder className="size-[9.5px] text-tertiary" />
+                                    )}
+                                    <span>{decision.projectName}</span>
+                                  </span>
+                                </div>
                               </div>
                             </div>
-                          </div>
 
-                          {/* Votes 列 */}
-                          <div className="w-full shrink-0 pl-[50px] md:w-[164px] md:pl-0">
-                            <div className="text-[13px] text-secondary tabular-nums">
-                              {stats.approveCount} 赞成 · {stats.rejectCount} 反对
-                            </div>
-                            {decision.status !== 'pending' && decision.resolvedAt && (
-                              <div className="mt-0.5 text-[11.5px] text-tertiary tabular-nums">
-                                {decision.resolvedAt}
+                            {/* Votes 列 */}
+                            <div className="w-full shrink-0 pl-[50px] md:w-[164px] md:pl-0">
+                              <div className="text-[13px] text-secondary tabular-nums">
+                                {rule
+                                  ? rule.replayTruePositive
+                                    ? `连续 ${rule.replayTruePositive} 次无误`
+                                    : '自动规则'
+                                  : isAutoApplied
+                                    ? '自动规则'
+                                    : `${stats.approveCount} 赞成 · ${stats.rejectCount} 反对`}
                               </div>
-                            )}
-                          </div>
+                              {decision.status !== 'pending' && decision.resolvedAt && (
+                                <div className="mt-0.5 text-[11.5px] text-tertiary tabular-nums">
+                                  {decision.resolvedAt}
+                                </div>
+                              )}
+                            </div>
 
-                          {/* 操作 / 结果列 */}
-                          <div className="flex shrink-0 items-center justify-end gap-1.5 pl-[50px] md:w-[164px] md:pl-0">
-                            {decision.status === 'pending' ? (
-                              <>
-                                <Button
-                                  variant={myChoice === 'approve' ? 'solid' : 'soft'}
-                                  color={myChoice === 'approve' ? 'primary' : 'secondary'}
-                                  size="xs"
-                                  pill={false}
-                                  disabled={isVoting}
-                                  className="rounded-lg"
-                                  onClick={() => void handleVote(decision, 'approve')}
-                                >
-                                  {myChoice === 'approve' ? (
-                                    <ThumbUpFilled className="size-[13px]" />
-                                  ) : (
-                                    <ThumbUp className="size-[13px]" />
-                                  )}
-                                  <span>{myChoice === 'approve' ? '已赞成' : '赞成'}</span>
-                                </Button>
-                                <Button
-                                  variant={myChoice === 'reject' ? 'solid' : 'soft'}
-                                  color={myChoice === 'reject' ? 'danger' : 'secondary'}
-                                  size="xs"
-                                  pill={false}
-                                  disabled={isVoting}
-                                  className="rounded-lg"
-                                  onClick={() => void handleVote(decision, 'reject')}
-                                >
-                                  {myChoice === 'reject' ? (
-                                    <ThumbDownFilled className="size-[13px]" />
-                                  ) : (
-                                    <ThumbDown className="size-[13px]" />
-                                  )}
-                                  <span>{myChoice === 'reject' ? '已反对' : '反对'}</span>
-                                </Button>
-                              </>
-                            ) : (
-                              <>
+                            {/* 操作 / 结果列 */}
+                            <div className="flex shrink-0 items-center justify-end gap-1.5 pl-[50px] md:w-[164px] md:pl-0">
+                              {decision.status === 'pending' ? (
+                                canApproveRule ? (
+                                <>
+                                  <Button
+                                    variant={myChoice === 'approve' ? 'solid' : 'soft'}
+                                    color={myChoice === 'approve' ? 'primary' : 'secondary'}
+                                    size="xs"
+                                    pill={false}
+                                    disabled={isVoting || bot.policyBusy || Boolean(rule && !rule.live)}
+                                    className="rounded-lg"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void handleVote(decision, 'approve');
+                                    }}
+                                  >
+                                    {myChoice === 'approve' ? (
+                                      <ThumbUpFilled className="size-[13px]" />
+                                    ) : (
+                                      <ThumbUp className="size-[13px]" />
+                                    )}
+                                    <span>{myChoice === 'approve' ? '已赞成' : '赞成'}</span>
+                                  </Button>
+                                  <Button
+                                    variant={myChoice === 'reject' ? 'solid' : 'soft'}
+                                    color={myChoice === 'reject' ? 'danger' : 'secondary'}
+                                    size="xs"
+                                    pill={false}
+                                    disabled={isVoting || bot.policyBusy}
+                                    className="rounded-lg"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void handleVote(decision, 'reject');
+                                    }}
+                                  >
+                                    {myChoice === 'reject' ? (
+                                      <ThumbDownFilled className="size-[13px]" />
+                                    ) : (
+                                      <ThumbDown className="size-[13px]" />
+                                    )}
+                                    <span>{myChoice === 'reject' ? '已反对' : '反对'}</span>
+                                  </Button>
+                                </>
+                                ) : (
+                                  <span className="text-[12px] text-tertiary">待负责人审批</span>
+                                )
+                              ) : (
                                 <span
-                                  style={{
-                                    backgroundColor:
-                                      decision.status === 'approved'
-                                        ? 'var(--se-tl-green-bg)'
-                                        : decision.status === 'rejected'
-                                          ? 'var(--se-tl-coral-bg)'
-                                          : 'var(--se-row-active)',
-                                    color:
-                                      decision.status === 'approved'
-                                        ? 'var(--se-tl-green-accent)'
-                                        : decision.status === 'rejected'
-                                          ? 'var(--se-tl-coral-accent)'
-                                          : 'var(--color-text-secondary)',
-                                  }}
-                                  className="rounded-full px-2.5 py-0.5 text-[12px] font-medium"
+                                  style={reviewStatusTone(decision)}
+                                  className="inline-flex items-center rounded-full px-2.5 py-0.5 text-[12px] font-medium"
                                 >
                                   {reviewStatusLabel(decision)}
                                 </span>
-                                <div
-                                  className={`shrink-0 transition-opacity ${
-                                    isMenuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-                                  }`}
-                                >
-                                  <Menu
-                                    onOpen={() => setOpenRowMenuId(`dec:${decision.id}`)}
-                                    onClose={() =>
-                                      setOpenRowMenuId((prev) =>
-                                        prev === `dec:${decision.id}` ? null : prev,
-                                      )
-                                    }
-                                  >
-                                    <Menu.Trigger>
-                                      <button
-                                        type="button"
-                                        aria-label="更多操作"
-                                        onClick={(e) => e.stopPropagation()}
-                                        className="flex size-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-[var(--se-row-active)] hover:text-primary cursor-pointer outline-none"
-                                      >
-                                        <DotsHorizontal className="size-[15px]" />
-                                      </button>
-                                    </Menu.Trigger>
-                                    <Menu.Content
-                                      side="bottom"
-                                      align="end"
-                                      sideOffset={6}
-                                      width={136}
-                                      minWidth={136}
-                                    >
-                                      <Menu.Item onSelect={() => setActiveDecisionId(decision.id)}>
-                                        <span className="text-[13px]">查看详情</span>
-                                      </Menu.Item>
-                                    </Menu.Content>
-                                  </Menu>
-                                </div>
-                              </>
-                            )}
+                              )}
+                            </div>
                           </div>
                         </div>
                       );
@@ -1851,7 +2107,7 @@ export function ScheduledPage() {
               <div className="mt-7">
                 <div
                   style={{ borderColor: 'var(--se-divider)' }}
-                  className="flex items-center gap-4 border-b pb-3 text-[12.5px] font-normal text-tertiary"
+                  className="flex items-center gap-6 border-b pb-2.5 text-[12px] font-medium text-tertiary"
                 >
                   <div className="min-w-0 flex-1">Task</div>
                   <div className="w-[152px] shrink-0 sm:w-[176px]">Next run</div>
@@ -1890,117 +2146,121 @@ export function ScheduledPage() {
                       return (
                         <div
                           key={task.id}
-                          style={{
-                            borderColor: 'var(--se-divider)',
-                            backgroundColor: isMenuOpen ? 'var(--se-row-hover)' : undefined,
-                          }}
-                          className="group -mx-2.5 flex items-center gap-4 rounded-[10px] border-b px-2.5 py-3.5 last:border-b-0 transition-[background-color] hover:bg-[var(--se-row-hover)]"
+                          style={{ borderColor: 'var(--se-divider)' }}
+                          className="border-b py-1 last:border-b-0"
                         >
-                          {/* Task 列 */}
-                          <button
-                            type="button"
-                            onClick={() => setActiveTaskId(task.id)}
-                            className="flex min-w-0 flex-1 items-center gap-3.5 text-left cursor-pointer outline-none"
+                          <div
+                            style={{
+                              backgroundColor: isMenuOpen ? 'var(--se-row-hover)' : undefined,
+                            }}
+                            className="group -mx-2.5 flex items-center gap-6 rounded-[10px] px-2.5 py-2.5 transition-[background-color] hover:bg-[var(--se-row-hover)]"
                           >
-                            <span
-                              className={`shrink-0 ${
-                                isActive ? 'text-primary' : 'text-secondary opacity-75'
+                            {/* Task 列 */}
+                            <button
+                              type="button"
+                              onClick={() => setActiveTaskId(task.id)}
+                              className="flex min-w-0 flex-1 items-center gap-3.5 text-left cursor-pointer outline-none"
+                            >
+                              <span
+                                className={`shrink-0 ${
+                                  isActive ? 'text-primary' : 'text-secondary opacity-75'
+                                }`}
+                              >
+                                <TaskKindIcon kind={task.kind} className="size-[17px]" />
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-[14px] font-medium text-primary">
+                                  {task.title}
+                                </div>
+                                <div className="mt-0.5 flex items-center gap-2 text-[12px] text-tertiary">
+                                  <span
+                                    style={{ backgroundColor: 'var(--se-row-active)' }}
+                                    className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[11px] text-secondary"
+                                  >
+                                    {task.projectName === GENERAL_SCOPE_TAG ? (
+                                      <Globe className="size-[9.5px] text-tertiary" />
+                                    ) : (
+                                      <Folder className="size-[9.5px] text-tertiary" />
+                                    )}
+                                    <span>{task.projectName}</span>
+                                  </span>
+                                  <span className="truncate">{deliveryLabel(task.deliveryChannel)}</span>
+                                </div>
+                              </div>
+                            </button>
+
+                            {/* Next run 列 */}
+                            <div
+                              className={`w-[152px] shrink-0 truncate text-[13px] tabular-nums sm:w-[176px] ${
+                                isActive ? 'text-secondary' : 'text-tertiary'
                               }`}
                             >
-                              <TaskKindIcon kind={task.kind} className="size-[17px]" />
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <div className="truncate text-[14px] font-medium text-primary">
-                                {task.title}
-                              </div>
-                              <div className="mt-0.5 flex items-center gap-2 text-[12px] text-tertiary">
-                                <span
-                                  style={{ backgroundColor: 'var(--se-row-active)' }}
-                                  className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.2 text-[11px] text-secondary"
-                                >
-                                  {task.projectName === GENERAL_SCOPE_TAG ? (
-                                    <Globe className="size-[9.5px] text-tertiary" />
-                                  ) : (
-                                    <Folder className="size-[9.5px] text-tertiary" />
-                                  )}
-                                  <span>{task.projectName}</span>
-                                </span>
-                                <span className="truncate">{deliveryLabel(task.deliveryChannel)}</span>
-                              </div>
+                              {task.nextRunLabel}
                             </div>
-                          </button>
 
-                          {/* Next run 列 */}
-                          <div
-                            className={`w-[152px] shrink-0 truncate text-[13px] tabular-nums sm:w-[176px] ${
-                              isActive ? 'text-secondary' : 'text-tertiary'
-                            }`}
-                          >
-                            {task.nextRunLabel}
-                          </div>
+                            {/* Scheduled 列 */}
+                            <div className="hidden w-[112px] shrink-0 truncate text-[13px] text-tertiary sm:block">
+                              {formatScheduledLabel(task.frequency)}
+                            </div>
 
-                          {/* Scheduled 列 */}
-                          <div className="hidden w-[112px] shrink-0 truncate text-[13px] text-tertiary sm:block">
-                            {formatScheduledLabel(task.frequency)}
-                          </div>
-
-                          {/* 行操作菜单（悬停显现，对齐 Space / Team 列表） */}
-                          <div
-                            className={`flex w-8 shrink-0 justify-end transition-opacity ${
-                              isMenuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-                            }`}
-                          >
-                            <Menu
-                              onOpen={() => setOpenRowMenuId(`task:${task.id}`)}
-                              onClose={() =>
-                                setOpenRowMenuId((prev) =>
-                                  prev === `task:${task.id}` ? null : prev,
-                                )
-                              }
+                            {/* 行操作菜单（悬停显现，对齐 Space / Team 列表） */}
+                            <div
+                              className={`flex w-8 shrink-0 justify-end transition-opacity ${
+                                isMenuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                              }`}
                             >
-                              <Menu.Trigger>
-                                <button
-                                  type="button"
-                                  aria-label={`更多操作：${task.title}`}
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="flex size-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-[var(--se-row-active)] hover:text-primary cursor-pointer outline-none"
-                                >
-                                  <DotsHorizontal className="size-[15px]" />
-                                </button>
-                              </Menu.Trigger>
-                              <Menu.Content
-                                side="bottom"
-                                align="end"
-                                sideOffset={6}
-                                width={136}
-                                minWidth={136}
+                              <Menu
+                                onOpen={() => setOpenRowMenuId(`task:${task.id}`)}
+                                onClose={() =>
+                                  setOpenRowMenuId((prev) =>
+                                    prev === `task:${task.id}` ? null : prev,
+                                  )
+                                }
                               >
-                                {task.status !== 'completed' && (
-                                  <Menu.Item onSelect={() => toggleTaskStatus(teamKey, task.id)}>
+                                <Menu.Trigger>
+                                  <button
+                                    type="button"
+                                    aria-label={`更多操作：${task.title}`}
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="flex size-7 items-center justify-center rounded-md text-secondary transition-colors hover:bg-[var(--se-row-active)] hover:text-primary cursor-pointer outline-none"
+                                  >
+                                    <DotsHorizontal className="size-[15px]" />
+                                  </button>
+                                </Menu.Trigger>
+                                <Menu.Content
+                                  side="bottom"
+                                  align="end"
+                                  sideOffset={6}
+                                  width={136}
+                                  minWidth={136}
+                                >
+                                  {task.status !== 'completed' && (
+                                    <Menu.Item onSelect={() => toggleTaskStatus(teamKey, task.id)}>
+                                      <div className="flex items-center gap-2 text-[13px]">
+                                        {isActive ? (
+                                          <Pause className="size-4 text-secondary" />
+                                        ) : (
+                                          <Play className="size-4 text-secondary" />
+                                        )}
+                                        <span>{isActive ? '暂停任务' : '恢复运行'}</span>
+                                      </div>
+                                    </Menu.Item>
+                                  )}
+                                  <Menu.Item onSelect={() => openEditTaskModal(task)}>
                                     <div className="flex items-center gap-2 text-[13px]">
-                                      {isActive ? (
-                                        <Pause className="size-4 text-secondary" />
-                                      ) : (
-                                        <Play className="size-4 text-secondary" />
-                                      )}
-                                      <span>{isActive ? '暂停任务' : '恢复运行'}</span>
+                                      <EditPencil className="size-4 text-secondary" />
+                                      <span>编辑任务</span>
                                     </div>
                                   </Menu.Item>
-                                )}
-                                <Menu.Item onSelect={() => openEditTaskModal(task)}>
-                                  <div className="flex items-center gap-2 text-[13px]">
-                                    <EditPencil className="size-4 text-secondary" />
-                                    <span>编辑任务</span>
-                                  </div>
-                                </Menu.Item>
-                                <Menu.Item onSelect={() => setDeletingTask(task)}>
-                                  <div className="flex items-center gap-2 text-[13px] text-danger">
-                                    <Trash className="size-4 text-danger" />
-                                    <span>删除</span>
-                                  </div>
-                                </Menu.Item>
-                              </Menu.Content>
-                            </Menu>
+                                  <Menu.Item onSelect={() => setDeletingTask(task)}>
+                                    <div className="flex items-center gap-2 text-[13px] text-danger">
+                                      <Trash className="size-4 text-danger" />
+                                      <span>删除</span>
+                                    </div>
+                                  </Menu.Item>
+                                </Menu.Content>
+                              </Menu>
+                            </div>
                           </div>
                         </div>
                       );
@@ -2237,7 +2497,7 @@ export function ScheduledPage() {
       )}
 
       {disputing && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => { if (!disputeBusy) setDisputing(null); }}>
-        <form role="dialog" aria-modal="true" aria-labelledby="dispute-title" className="w-full max-w-[420px] rounded-[16px] border p-5" style={{ backgroundColor: 'var(--se-card-bg)', borderColor: 'var(--se-divider)' }} onClick={e => e.stopPropagation()} onSubmit={async e => {
+        <form role="dialog" aria-modal="true" aria-labelledby="dispute-title" className="w-full max-w-[400px] rounded-[16px] border p-5" style={{ backgroundColor: 'var(--se-card-bg)', borderColor: 'var(--se-divider)' }} onClick={e => e.stopPropagation()} onSubmit={async e => {
           e.preventDefault();
           if (disputeBusy || !disputeReason.trim() || !currentUser) return;
           const userId = currentUser.id; const requestedTeam = teamKey;
@@ -2247,13 +2507,13 @@ export function ScheduledPage() {
           setDisputeBusy(false);
           if (result.error) { setDisputeError(result.error); return; }
           setDisputing(null); setActiveDecisionId(null); setDecisionTab('pending');
-          setToastNotice({ text: '已发起异议，已回到待处理重投；原审单保留异议记录' });
+          setToastNotice({ text: '已撤销生效并转回待处理核验' });
         }}>
-          <h2 id="dispute-title" className="text-[16px] font-semibold text-primary">发起异议</h2>
-          <p className="mt-2 text-[12.5px] text-secondary">请说明需要重新核对的内容，系统会暂停该结论并发起人工复投。</p>
-          <textarea aria-label="异议原因" value={disputeReason} maxLength={1200} required disabled={disputeBusy} onChange={e => setDisputeReason(e.target.value)} className="mt-4 w-full rounded-lg border bg-transparent p-3 text-[13px] text-primary" style={{ borderColor: 'var(--se-divider)' }} rows={4} />
+          <h2 id="dispute-title" className="text-[15px] font-semibold text-primary">撤销自动生效</h2>
+          <p className="mt-1.5 text-[12.5px] text-secondary">撤销后恢复原规定、暂停该自动规则，并转回待处理重新核验。</p>
+          <textarea aria-label="撤销原因" placeholder="补充原因" value={disputeReason} maxLength={1200} required disabled={disputeBusy} onChange={e => setDisputeReason(e.target.value)} className="mt-3.5 w-full rounded-lg border bg-transparent p-3 text-[13px] text-primary placeholder:text-tertiary outline-none" style={{ borderColor: 'var(--se-divider)' }} rows={3} />
           {disputeError && <p role="alert" className="mt-2 text-[12px] text-secondary">{disputeError}</p>}
-          <div className="mt-4 flex justify-end gap-3"><Button type="button" variant="ghost" color="secondary" disabled={disputeBusy} onClick={() => setDisputing(null)}>取消</Button><Button type="submit" variant="solid" color="primary" disabled={disputeBusy || !disputeReason.trim()}>{disputeBusy ? '正在提交…' : '提交异议'}</Button></div>
+          <div className="mt-4 flex justify-end gap-2.5"><Button type="button" variant="ghost" color="secondary" disabled={disputeBusy} onClick={() => setDisputing(null)}>取消</Button><Button type="submit" variant="solid" color="primary" disabled={disputeBusy || !disputeReason.trim()}>{disputeBusy ? '处理中…' : '确认撤销'}</Button></div>
         </form>
       </div>}
       {/* ===================== 弹窗：删除定时任务确认 ===================== */}

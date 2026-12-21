@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Bolt,
   Brain,
+  Folder,
+  Globe,
   Link as LinkIcon,
   SettingsSlider,
+  Stack,
 } from '@openai/apps-sdk-ui/components/Icon';
+import { SidebarListSearch } from '@/components/sidebar/SidebarListSearch';
 import { TeamSwitcherMenu } from '@/components/team/TeamSwitcherMenu';
 import { useAuthStore } from '@/stores/useAuthStore';
 import {
@@ -14,7 +19,7 @@ import {
   type BotCapabilities,
 } from '@/stores/useBotSettingsStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
-import { ProjectPolicies } from './ProjectPolicies';
+import { ProjectPoliciesPage, type RulesTab } from './ProjectPolicies';
 import { getMemberRole, isTeamAdminRole, useTeamStore } from '@/stores/useTeamStore';
 
 type BotSectionId = 'autonomy' | 'capabilities' | 'memory' | 'channels';
@@ -112,8 +117,28 @@ export function BotPage() {
     resetSidebarWidth,
   } = useLayoutStore();
 
+  const [searchParams, setSearchParams] = useSearchParams();
   const [activeSection, setActiveSection] = useState<BotSectionId>('autonomy');
   const [isResizingSidebar, setIsResizingSidebar] = useState(false);
+  const [rulesTab, setRulesTab] = useState<RulesTab>('active');
+  const [selectedRuleProjectId, setSelectedRuleProjectId] = useState<string | null>(null);
+  const [ruleProjectQuery, setRuleProjectQuery] = useState<string | null>(null);
+  const viewingPolicies = searchParams.get('view') === 'rules';
+
+  const openPoliciesPage = () => {
+    const next = new URLSearchParams(searchParams);
+    next.set('view', 'rules');
+    setSearchParams(next);
+    void bot.refreshPolicies();
+  };
+
+  const closePoliciesPage = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('view');
+    setSearchParams(next, { replace: true });
+    setSelectedRuleProjectId(null);
+    setRuleProjectQuery(null);
+  };
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const sectionRefs = useRef<Record<BotSectionId, HTMLDivElement | null>>({
@@ -144,13 +169,46 @@ export function BotPage() {
   const teamRevision = currentUser?.teamRevision;
   const botScopeReady = bot.userId === currentUser?.id && bot.teamId === teamKey && bot.ready;
   const disabled = !canEdit || !botScopeReady || bot.loading || bot.saving || bot.policyBusy;
+  const visiblePolicies = botScopeReady ? bot.policies : [];
+  const activePolicyCount = useMemo(
+    () => visiblePolicies.filter((p) => p.status === 'active').length,
+    [visiblePolicies],
+  );
+  const memberNames = useMemo(
+    () => Object.fromEntries((activeTeam?.members ?? []).map((m) => [m.userId, m.name])),
+    [activeTeam],
+  );
+  const projectNames = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (activeTeam?.sharedProjectId) map[activeTeam.sharedProjectId] = '通用';
+    for (const p of activeTeam?.projects ?? []) map[p.id] = p.name;
+    return map;
+  }, [activeTeam]);
+  const sidebarProjects = useMemo(
+    () => (activeTeam?.projects ?? []).filter((p) => p.id !== activeTeam?.sharedProjectId),
+    [activeTeam],
+  );
+  const ruleProjectKeyword = (ruleProjectQuery ?? '').trim().toLowerCase();
+  const filteredRuleProjects = useMemo(
+    () =>
+      ruleProjectKeyword
+        ? sidebarProjects.filter((p) => p.name.toLowerCase().includes(ruleProjectKeyword))
+        : sidebarProjects,
+    [sidebarProjects, ruleProjectKeyword],
+  );
+  const showRuleGeneralScope =
+    Boolean(activeTeam?.sharedProjectId) &&
+    (!ruleProjectKeyword || '通用'.includes(ruleProjectKeyword));
+  useEffect(() => {
+    setSelectedRuleProjectId(null);
+    setRuleProjectQuery(null);
+  }, [currentUser?.id, teamKey]);
   useEffect(() => {
     if (!currentUser || !teamKey || loadedForUserId !== currentUser.id) return;
     const refresh = () => void useBotSettingsStore.getState().load(currentUser.id, teamKey, canEdit, projectKey ? projectKey.split(',') : [], ownerKey ? ownerKey.split(',') : []);
     refresh();
-    const timer = window.setInterval(refresh, 15000);
     window.addEventListener('focus', refresh);
-    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); };
+    return () => { window.removeEventListener('focus', refresh); };
   }, [currentUser?.id, teamKey, canEdit, projectKey, ownerKey, loadedForUserId, authorityRevision, teamRevision]);
   const settings = useMemo(
     () => botScopeReady ? byTeam[teamKey] ?? DEFAULT_BOT_SETTINGS : DEFAULT_BOT_SETTINGS,
@@ -218,8 +276,16 @@ export function BotPage() {
 
   const scrollToSection = (id: BotSectionId) => {
     setActiveSection(id);
-    scrollLockUntilRef.current = Date.now() + 600;
-    sectionRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (viewingPolicies) {
+      closePoliciesPage();
+      window.setTimeout(() => {
+        scrollLockUntilRef.current = Date.now() + 600;
+        sectionRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 40);
+    } else {
+      scrollLockUntilRef.current = Date.now() + 600;
+      sectionRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
     closeMobileDrawer();
   };
 
@@ -247,7 +313,131 @@ export function BotPage() {
     setActiveSection(current);
   };
 
-  const sidebarContent = (
+  const sidebarContent = viewingPolicies ? (
+    <div
+      style={{
+        width: sidebarDocked ? sidebarWidth : 248,
+        backgroundColor: 'var(--se-sidebar-bg)',
+        borderColor: 'var(--se-divider)',
+      }}
+      className="relative flex h-full shrink-0 flex-col border-r select-none"
+    >
+      <div className="flex h-12 shrink-0 items-center justify-between px-4">
+        <span
+          style={{ color: 'var(--se-sidebar-title)' }}
+          className="text-[18px] font-semibold tracking-tight"
+        >
+          Bot
+        </span>
+
+        <TeamSwitcherMenu onSelectTeam={closeMobileDrawer} />
+      </div>
+
+      {/* 主导航：All（对齐 Space） */}
+      <div className="px-2 pt-0.5">
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedRuleProjectId(null);
+            closeMobileDrawer();
+          }}
+          style={{
+            backgroundColor:
+              selectedRuleProjectId === null ? 'var(--se-row-active)' : undefined,
+            color:
+              selectedRuleProjectId === null
+                ? 'var(--se-sidebar-title)'
+                : 'var(--se-sidebar-item)',
+          }}
+          className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+        >
+          <Stack className="size-[16px] shrink-0 text-secondary" />
+          <span>All</span>
+        </button>
+      </div>
+
+      {/* 按项目筛选（单选 + 搜索） */}
+      <div className="flex-1 overflow-y-auto pt-4 pb-4">
+        <div className="flex items-center px-4 pb-1.5">
+          <SidebarListSearch
+            label="Project"
+            searchLabel="搜索项目"
+            query={ruleProjectQuery}
+            onChange={setRuleProjectQuery}
+          />
+        </div>
+        <div className="space-y-0.5 px-2">
+          {showRuleGeneralScope && activeTeam?.sharedProjectId && (
+            <>
+              {(() => {
+                const sid = activeTeam.sharedProjectId!;
+                const isSelected = selectedRuleProjectId === sid;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedRuleProjectId((prev) => (prev === sid ? null : sid));
+                      closeMobileDrawer();
+                    }}
+                    style={{
+                      backgroundColor: isSelected ? 'var(--se-row-active)' : undefined,
+                      color: isSelected ? 'var(--se-sidebar-title)' : 'var(--se-sidebar-item)',
+                    }}
+                    className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13.5px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+                  >
+                    <Globe
+                      className={`size-[14px] shrink-0 ${
+                        isSelected ? 'text-primary' : 'text-secondary'
+                      }`}
+                    />
+                    <span className="truncate font-medium">通用</span>
+                  </button>
+                );
+              })()}
+
+              {filteredRuleProjects.length > 0 && (
+                <div
+                  aria-hidden="true"
+                  style={{ borderColor: 'var(--se-divider)' }}
+                  className="mx-2.5 my-1.5 border-t border-dashed"
+                />
+              )}
+            </>
+          )}
+
+          {filteredRuleProjects.map((proj) => {
+            const isSelected = selectedRuleProjectId === proj.id;
+            return (
+              <button
+                key={proj.id}
+                type="button"
+                onClick={() => {
+                  setSelectedRuleProjectId((prev) => (prev === proj.id ? null : proj.id));
+                  closeMobileDrawer();
+                }}
+                style={{
+                  backgroundColor: isSelected ? 'var(--se-row-active)' : undefined,
+                  color: isSelected ? 'var(--se-sidebar-title)' : 'var(--se-sidebar-item)',
+                }}
+                className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13.5px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+              >
+                <Folder
+                  className={`size-[14px] shrink-0 ${
+                    isSelected ? 'text-primary' : 'text-secondary'
+                  }`}
+                />
+                <span className="truncate">{proj.name}</span>
+              </button>
+            );
+          })}
+
+          {ruleProjectKeyword && !showRuleGeneralScope && filteredRuleProjects.length === 0 && (
+            <div className="px-2.5 py-1.5 text-[12px] text-tertiary">未找到匹配项目</div>
+          )}
+        </div>
+      </div>
+    </div>
+  ) : (
     <div
       style={{
         width: sidebarDocked ? sidebarWidth : 248,
@@ -329,6 +519,30 @@ export function BotPage() {
         </div>
       )}
 
+      {viewingPolicies ? (
+        <section
+          style={{ backgroundColor: 'var(--se-canvas-bg)' }}
+          className="relative flex min-w-0 flex-1 flex-col overflow-hidden"
+        >
+          <ProjectPoliciesPage
+            tab={rulesTab}
+            onTabChange={setRulesTab}
+            selectedProjectId={selectedRuleProjectId}
+            isGeneralProject={
+              Boolean(selectedRuleProjectId && selectedRuleProjectId === activeTeam?.sharedProjectId)
+            }
+            onClearProject={() => setSelectedRuleProjectId(null)}
+            onBack={closePoliciesPage}
+            policies={visiblePolicies}
+            projectNames={projectNames}
+            memberNames={memberNames}
+            ownerProjectIds={botScopeReady ? ownerProjectIds : []}
+            busy={bot.loading || bot.saving || bot.policyBusy}
+            error={bot.policyError}
+            onDecide={(policy, action) => void bot.decide(policy, action)}
+          />
+        </section>
+      ) : (
       <section
         ref={scrollContainerRef}
         onScroll={handleCanvasScroll}
@@ -336,8 +550,7 @@ export function BotPage() {
         className="relative flex min-w-0 flex-1 flex-col overflow-y-auto"
       >
         <div className="mx-auto w-full max-w-[560px] space-y-8 px-6 pt-10 pb-24 sm:px-10">
-          {!canEdit && <p className="px-1 text-[12px] text-secondary">仅团队管理员可修改</p>}
-          {(bot.loading || bot.saving || bot.notice) && <p role="status" className="px-1 text-[12px] text-secondary">{bot.notice ?? (bot.saving ? '正在保存…' : '正在读取设置…')}</p>}
+          {bot.notice && <p role="status" className="px-1 text-[12px] text-secondary">{bot.notice}</p>}
           {/* 自动化程度 */}
           <div
             ref={(el) => {
@@ -422,7 +635,7 @@ export function BotPage() {
                 <div
                   key={item.key}
                   style={{ borderColor: 'var(--se-divider)' }}
-                  className="flex items-center justify-between gap-4 border-b px-4 py-3.5 last:border-b-0"
+                  className="flex items-center justify-between gap-4 border-b px-4 py-3.5"
                 >
                   <span className="text-[13.5px] text-primary">{item.label}</span>
                   <IosSwitch
@@ -433,13 +646,19 @@ export function BotPage() {
                   />
                 </div>
               ))}
+              <button
+                type="button"
+                onClick={openPoliciesPage}
+                className="flex w-full items-center justify-between gap-4 px-4 py-3.5 text-left transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+              >
+                <span className="text-[13.5px] text-primary">自动规则</span>
+                <span className="flex shrink-0 items-center gap-1 text-[12.5px] text-tertiary">
+                  {activePolicyCount > 0 && <span className="tabular-nums">{activePolicyCount}</span>}
+                  <span aria-hidden="true">›</span>
+                </span>
+              </button>
             </div>
           </div>
-
-          <ProjectPolicies policies={botScopeReady ? bot.policies : []}
-            projectNames={Object.fromEntries((activeTeam?.projects ?? []).map(p => [p.id, p.name]))}
-            ownerProjectIds={botScopeReady ? ownerProjectIds : []} busy={bot.loading || bot.saving || bot.policyBusy}
-            error={bot.policyError} onDecide={(policy, action) => void bot.decide(policy, action)} />
 
           {/* 外部渠道 */}
           <div
@@ -485,6 +704,7 @@ export function BotPage() {
           </div>
         </div>
       </section>
+      )}
     </div>
   );
 }

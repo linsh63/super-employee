@@ -47,6 +47,8 @@ interface BotSettingsState {
   policyBusy: boolean;
   policyError: string | null;
   load: (userId: string, teamId: string, canEdit: boolean, projectIds: string[], ownerProjectIds: string[]) => Promise<void>;
+  refreshPolicies: () => Promise<void>;
+  replayOwnedProjects: () => Promise<void>;
   update: (patch: BotSettingsPatch) => Promise<void>;
   decide: (policy: ProjectPolicy, action: PolicyAction) => Promise<void>;
   setAutonomyLevel: (teamId: string, level: BotAutonomyLevel) => void;
@@ -56,6 +58,126 @@ let epoch = 0;
 let sequence = 0;
 const empty = () => ({ userId: null, teamId: null, byTeam: {}, revision: 0, loading: false, saving: false,
   ready: false, canEdit: false, ownerProjectIds: [], projectIds: [], notice: null, policies: [], policyBusy: false, policyError: null });
+
+function buildMockPolicies(projectIds: string[], ownerProjectIds: string[]): ProjectPolicy[] {
+  const pick = (preferred: string, fallbackIndex: number) =>
+    projectIds.includes(preferred) ? preferred : projectIds[fallbackIndex] ?? projectIds[0] ?? preferred;
+  if (projectIds.length === 0) return [];
+  const p618 = pick('proj-campaign-618', 0);
+  const pFinance = pick('proj-campaign-finance', 1);
+  const pAds = pick('proj-search-ads', 2);
+  const pQuality = pick('proj-merch-quality', 3);
+  const pFlagship = pick('proj-campaign-flagship', 4);
+  const all: ProjectPolicy[] = [
+    {
+      id: 'demo-policy-618-window',
+      project_id: p618,
+      visibility: 'project',
+      authorized_user_id: 'user-proj-b',
+      scope_label: '618 大促常规发版窗口调整',
+      summary: '常规发版时间窗口微调自动生效。',
+      status: 'active',
+      replay_metrics: { replay_true_positive: 4, replay_false_allow: 0 },
+      live: true,
+      cooldown_cleared_at: null,
+    },
+    {
+      id: 'demo-policy-618-banner',
+      project_id: p618,
+      visibility: 'project',
+      authorized_user_id: 'demo-member-1664ae51b533',
+      scope_label: '大促活动页常规文案纠偏',
+      summary: '非价格类活动页文案纠偏自动生效。',
+      status: 'active',
+      replay_metrics: { replay_true_positive: 3, replay_false_allow: 0 },
+      live: true,
+      cooldown_cleared_at: null,
+    },
+    {
+      id: 'demo-policy-finance-travel',
+      project_id: pFinance,
+      visibility: 'project',
+      authorized_user_id: 'user-owner',
+      scope_label: '差旅住宿常规标准微调',
+      summary: '差旅住宿常规标准更新自动生效。',
+      status: 'active',
+      replay_metrics: { replay_true_positive: 5, replay_false_allow: 0 },
+      live: true,
+      cooldown_cleared_at: null,
+    },
+    {
+      id: 'demo-policy-ads-bid',
+      project_id: pAds,
+      visibility: 'project',
+      authorized_user_id: 'demo-member-1664ae51b533',
+      scope_label: '搜索投放常规出价系数微调',
+      summary: '日常投放出价系数微调自动生效。',
+      status: 'active',
+      replay_metrics: { replay_true_positive: 4, replay_false_allow: 0 },
+      live: true,
+      cooldown_cleared_at: null,
+    },
+    {
+      id: 'demo-policy-quality-sample',
+      project_id: pQuality,
+      visibility: 'project',
+      authorized_user_id: 'demo-member-214303487fb6',
+      scope_label: '商品质检抽检比例调整',
+      summary: '常规商品质检抽检比例调整自动生效。',
+      status: 'active',
+      replay_metrics: { replay_true_positive: 3, replay_false_allow: 0 },
+      live: true,
+      cooldown_cleared_at: null,
+    },
+    {
+      id: 'demo-policy-proposed-rush',
+      project_id: pFinance,
+      visibility: 'project',
+      authorized_user_id: 'demo-member-214303487fb6',
+      scope_label: '投放素材常规加急费（≤ 5,000 元）',
+      summary: '同类加急费调整已连续 3 次核验无误，建议转为自动生效。',
+      status: 'proposed',
+      replay_metrics: { replay_true_positive: 3, replay_false_allow: 0 },
+      live: true,
+      cooldown_cleared_at: null,
+    },
+    {
+      id: 'demo-policy-proposed-flagship',
+      project_id: pFlagship,
+      visibility: 'project',
+      authorized_user_id: 'user-proj-b',
+      scope_label: '旗舰店活动排期顺延说明',
+      summary: '常规排期顺延更新已连续多次核验无误，建议转为自动生效。',
+      status: 'proposed',
+      replay_metrics: { replay_true_positive: 3, replay_false_allow: 0 },
+      live: true,
+      cooldown_cleared_at: null,
+    },
+    {
+      id: 'demo-policy-proposed-618-coupon',
+      project_id: p618,
+      visibility: 'project',
+      authorized_user_id: 'user-proj-b',
+      scope_label: '满减券补发常规上限调整',
+      summary: '常规满减券补发口径更新已连续核验无误，建议转为自动生效。',
+      status: 'proposed',
+      replay_metrics: { replay_true_positive: 3, replay_false_allow: 0 },
+      live: true,
+      cooldown_cleared_at: null,
+    },
+  ];
+  return all.filter((p) => p.visibility === 'project' || ownerProjectIds.includes(p.project_id));
+}
+
+function applyMockPolicyAction(policy: ProjectPolicy, action: PolicyAction): ProjectPolicy {
+  if (action === 'approve') return { ...policy, status: 'active' };
+  if (action === 'reject') return { ...policy, status: 'rejected' };
+  if (action === 'pause') return { ...policy, status: 'paused' };
+  if (action === 'resume') return { ...policy, status: 'active' };
+  if (action === 'revoke') return { ...policy, status: 'revoked' };
+  if (action === 'clear_cooldown') return { ...policy, cooldown_cleared_at: Date.now() };
+  return policy;
+}
 
 async function readPolicies(projectIds: string[]) {
   const results = await Promise.allSettled(projectIds.map(id => botSettingsApi.policies(id)));
@@ -83,7 +205,15 @@ export const useBotSettingsStore = create<BotSettingsState>((set, get) => ({
     const valid = () => e === epoch && seq === sequence && get().userId === userId && get().teamId === teamId;
     set({ loading: true, notice: null });
     if (services.mode !== 'api') {
-      set({ byTeam: { ...get().byTeam, [teamId]: get().byTeam[teamId] ?? DEFAULT_BOT_SETTINGS }, ready: true, loading: false });
+      const nextPolicies = changed || get().policies.length === 0
+        ? buildMockPolicies(projectIds, ownerProjectIds)
+        : get().policies.filter((p) => p.visibility === 'project' || ownerProjectIds.includes(p.project_id));
+      set({
+        byTeam: { ...get().byTeam, [teamId]: get().byTeam[teamId] ?? DEFAULT_BOT_SETTINGS },
+        policies: nextPolicies,
+        ready: true,
+        loading: false,
+      });
       return;
     }
     try {
@@ -134,9 +264,78 @@ export const useBotSettingsStore = create<BotSettingsState>((set, get) => ({
       } else set({ notice: '保存失败，未更改当前设置，请稍后重试' });
     } finally { if (valid()) set({ saving: false }); }
   },
+  async refreshPolicies() {
+    const state = get();
+    if (services.mode !== 'api' || !state.teamId || !state.userId || !state.ready || state.saving || state.policyBusy) return;
+    const e = epoch; const seq = ++sequence;
+    const valid = () => e === epoch && seq === sequence && get().userId === state.userId && get().teamId === state.teamId;
+    set({ policyBusy: true, policyError: null });
+    try {
+      const policyState = await readPolicies(state.projectIds);
+      if (valid()) set(policyState);
+    } finally {
+      if (valid()) set({ policyBusy: false });
+    }
+  },
+  async replayOwnedProjects() {
+    const state = get();
+    const owned = state.projectIds.filter(id => state.ownerProjectIds.includes(id));
+    if (!state.teamId || !state.userId || !state.ready || state.loading || state.saving || state.policyBusy || owned.length === 0) return;
+    if (services.mode !== 'api') {
+      const candidateId = 'demo-policy-scanned-candidate';
+      const exists = state.policies.some(p => p.id === candidateId);
+      if (exists) {
+        set({ policyError: '已完成扫描，当前没有新的待批准候选规则' });
+        return;
+      }
+      const targetProject = owned.includes('proj-campaign-618') ? 'proj-campaign-618' : owned[0];
+      set({
+        policyError: null,
+        policies: [
+          {
+            id: candidateId,
+            project_id: targetProject,
+            visibility: 'project',
+            authorized_user_id: 'user-proj-b',
+            scope_label: '活动页常规文案纠偏口径',
+            summary: '新扫描发现：程晓发起的活动页常规文案纠偏已连续 3 次全票通过且无反对记录，是否批准后续同类变更自动生效？',
+            status: 'proposed',
+            replay_metrics: { replay_true_positive: 3, replay_false_allow: 0 },
+            live: true,
+            cooldown_cleared_at: null,
+          },
+          ...state.policies,
+        ],
+      });
+      return;
+    }
+    const e = epoch; const seq = ++sequence;
+    const valid = () => e === epoch && seq === sequence && get().userId === state.userId && get().teamId === state.teamId;
+    set({ policyBusy: true, policyError: null });
+    try {
+      const replayResults = await Promise.allSettled(owned.map(id => botSettingsApi.replay(id)));
+      if (!valid()) return;
+      const policyState = await readPolicies(state.projectIds);
+      if (!valid()) return;
+      const replayFailed = replayResults.some(r => r.status === 'rejected' && !(r.reason instanceof ApiError && r.reason.status === 404));
+      set({
+        policies: policyState.policies,
+        policyError: policyState.policyError ?? (replayFailed ? '部分项目扫描候选失败，请稍后重试' : null),
+      });
+    } finally {
+      if (valid()) set({ policyBusy: false });
+    }
+  },
   async decide(policy, action) {
     const state = get(); const teamId = state.teamId;
     if (!teamId || !state.ready || state.loading || state.saving || state.policyBusy || !state.ownerProjectIds.includes(policy.project_id)) return;
+    if (services.mode !== 'api') {
+      set({
+        policyError: null,
+        policies: state.policies.map((p) => (p.id === policy.id ? applyMockPolicyAction(p, action) : p)),
+      });
+      return;
+    }
     const e = epoch; const seq = ++sequence; const valid = () => e === epoch && seq === sequence;
     set({ policyBusy: true, policyError: null });
     try {
