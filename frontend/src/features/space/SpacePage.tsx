@@ -46,7 +46,7 @@ import { WysiwygDocEditor } from '@/features/space/WysiwygDocEditor';
 import { services } from '@/services/registry';
 import type { GovernanceDocumentItem, GovernanceGapItem } from '@/services/api/governanceApi';
 import { useAuthStore } from '@/stores/useAuthStore';
-import { useGovernanceStore } from '@/stores/useGovernanceStore';
+import { cancelGovernanceRequests, useGovernanceStore } from '@/stores/useGovernanceStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
 import { GENERAL_PROJECT_FILTER, GENERAL_SCOPE_TAG, resolveSpaceItem, useSpaceStore } from '@/stores/useSpaceStore';
 import { crudErrorMessage, useCrudAction } from '@/hooks/useCrudAction';
@@ -329,6 +329,7 @@ export function SpacePage() {
     compilingItemId: govCompilingItemId,
     applyingDraftId: govApplyingDraftId,
     rollingBackItemId: govRollingBackItemId,
+    indexingItemId: govIndexingItemId,
     error: govError,
     loadQueue: loadGovQueue,
     loadDocumentDetail: loadGovDetail,
@@ -385,6 +386,14 @@ export function SpacePage() {
   const titleFocused = useRef(false);
   const pageAction = useCrudAction(`${spaceUserId}:${spaceTeamId}:${deletingItem?.id}:${deletingTagTarget?.name}:${renamingTarget?.id}:${renamingTagTarget?.name}:${pickerModal?.itemId}:${addingTagScope}`);
 
+  const selectedProjectIdRef = useRef<string | null>(null);
+  const govPageEpoch = useRef(0);
+  const syncIndexedEditor = useRef<(item: SpaceItem) => void>(() => {});
+  useEffect(() => () => {
+    govPageEpoch.current += 1;
+    cancelGovernanceRequests();
+  }, [spaceUserId, spaceTeamId]);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
   const newTagInputRef = useRef<HTMLInputElement>(null);
   const renameTagInputRef = useRef<HTMLInputElement>(null);
@@ -431,7 +440,17 @@ export function SpacePage() {
       try {
         const revision = await getRevision(teamId);
         if (!stopped && (revision !== lastRevision || useSpaceStore.getState().itemLoadFailure === 'retry')) {
+          const before = useSpaceStore.getState();
+          const beforeItem = resolveSpaceItem(before.items, before.activeItemId ?? '');
           await loadSpace(userId, teamId);
+          if (stopped) return;
+          const after = useSpaceStore.getState();
+          const afterItem = resolveSpaceItem(after.items, after.activeItemId ?? '');
+          await loadGovQueue(teamId, selectedProjectIdRef.current);
+          if (stopped) return;
+          if (afterItem?.type === 'document') await loadGovDetail(afterItem.id);
+          if (!stopped && beforeItem?.id === afterItem?.id && (beforeItem?.revision !== afterItem?.revision || beforeItem?.ingestState === 'processing')
+              && afterItem?.ingestState === 'ready') syncIndexedEditor.current(afterItem);
           lastRevision = revision;
         }
       } catch (error) {
@@ -447,7 +466,7 @@ export function SpacePage() {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [spaceUserId, spaceTeamId, loadSpace]);
+  }, [spaceUserId, spaceTeamId, loadSpace, loadGovQueue, loadGovDetail]);
 
   // 兼容直接通过 URL /space?item=<id>&locate=<snippet> 打开（写入全局 Store，避免 StrictMode 丢失状态）
   useEffect(() => {
@@ -489,6 +508,21 @@ export function SpacePage() {
     if (selectedProject === GENERAL_PROJECT_FILTER) return activeTeam.sharedProjectId ?? null;
     return activeTeam.projects.find((p) => p.name === selectedProject)?.id ?? null;
   }, [selectedProject, activeTeam]);
+
+  selectedProjectIdRef.current = selectedProjectId;
+  const stillGovView = (view: number, itemId?: string) => {
+    const space = useSpaceStore.getState();
+    return view === govPageEpoch.current && useAuthStore.getState().currentUser?.id === spaceUserId
+      && useTeamStore.getState().activeTeamId === spaceTeamId
+      && (!itemId || resolveSpaceItem(space.items, space.activeItemId ?? '')?.id === itemId);
+  };
+  syncIndexedEditor.current = (item) => {
+    if (item.id !== activeItem?.id || isSavingDoc || networkSaves[`${spaceUserId}:${item.id}`]
+        || titleFocused.current || useSpaceStore.getState().documentDraft(item.id)) return;
+    useSpaceStore.getState().applyExternalRevision(item.id, { content: item.content, title: item.title, revision: item.revision });
+    setDocTitleDraft(item.title);
+    setDocSyncNonce((n) => n + 1);
+  };
 
   const activeDocGovernance = activeItem ? govDetails[activeItem.id] : null;
   const activeDraft = activeDraftId ? govDrafts[activeDraftId] ?? null : null;
@@ -535,7 +569,7 @@ export function SpacePage() {
     if (editingOnOpen) {
       consumeEditingOnOpen();
     }
-  }, [activeItem?.id, editingOnOpen, consumeEditingOnOpen]);
+  }, [activeItem?.id, editingOnOpen, consumeEditingOnOpen, docSyncNonce]);
 
   // 用户手动切到别的视图或文件时清理引用定位高亮
   const handleSelectAllView = () => {
@@ -565,8 +599,10 @@ export function SpacePage() {
   };
 
   const handleOpenDraft = async (draftId: string) => {
+    const view = govPageEpoch.current, itemId = activeItem?.id;
     try {
       const draft = await loadGovDraft(draftId);
+      if (!stillGovView(view, itemId)) return;
       setActiveDraftId(draft.id);
       setDocSubView('diff');
     } catch {
@@ -575,8 +611,10 @@ export function SpacePage() {
   };
 
   const handleCompileDraft = async (itemId: string) => {
+    const view = govPageEpoch.current;
     try {
       const draft = await compileGovDraft(itemId);
+      if (!stillGovView(view, itemId)) return;
       setActiveDraftId(draft.id);
       setDocSubView('diff');
       if (spaceTeamId) void loadGovQueue(spaceTeamId, selectedProjectId);
@@ -587,30 +625,39 @@ export function SpacePage() {
 
   const handleApplyDraft = async () => {
     if (!activeItem || !activeDraft) return;
+    const view = govPageEpoch.current, itemId = activeItem.id;
     try {
       const res = await applyGovDraft(activeDraft.id, activeDraft.base_version);
+      if (!stillGovView(view, itemId)) return;
       if (res.demoContent !== undefined) {
-        useSpaceStore.getState().applyExternalRevision(activeItem.id, {
-          content: res.demoContent,
-          revision: res.appliedVersion,
-        });
+        useSpaceStore.getState().applyExternalRevision(itemId, { content: res.demoContent, revision: res.appliedVersion });
       } else if (spaceUserId && spaceTeamId) {
         await loadSpace(spaceUserId, spaceTeamId);
+        if (!stillGovView(view, itemId)) return;
+        if (res.readyItem) useSpaceStore.getState().applyExternalRevision(itemId, {
+          content: res.readyItem.content, title: res.readyItem.title, revision: res.readyItem.revision,
+        });
       }
+      const current = resolveSpaceItem(useSpaceStore.getState().items, itemId);
+      if (current) setDocTitleDraft(current.title);
       setDocSyncNonce((n) => n + 1);
-      setActiveDraftId(null);
-      setDocSubView('editor');
-      await loadGovDetail(activeItem.id);
-      if (spaceTeamId) void loadGovQueue(spaceTeamId, selectedProjectId);
+      setActiveDraftId(null); setDocSubView('editor');
+      await loadGovDetail(itemId);
+      if (stillGovView(view, itemId) && spaceTeamId) void loadGovQueue(spaceTeamId, selectedProjectId);
     } catch {
-      // 错误已写入 store
+      if (stillGovView(view, itemId) && spaceUserId && spaceTeamId) {
+        await loadSpace(spaceUserId, spaceTeamId).catch(console.warn);
+        if (stillGovView(view, itemId)) { void loadGovDetail(itemId); void loadGovQueue(spaceTeamId, selectedProjectId); }
+      }
     }
   };
 
   const handleDismissDraft = async () => {
     if (!activeItem || !activeDraft) return;
+    const view = govPageEpoch.current;
     try {
       await dismissGovDraft(activeDraft.id, activeItem.id);
+      if (!stillGovView(view, activeItem.id)) return;
       setActiveDraftId(null);
       setDocSubView('editor');
       if (spaceTeamId) void loadGovQueue(spaceTeamId, selectedProjectId);
@@ -621,29 +668,38 @@ export function SpacePage() {
 
   const handleRollbackItem = async (targetVersion: number) => {
     if (!activeItem || !activeDocGovernance) return;
+    const view = govPageEpoch.current, itemId = activeItem.id;
     try {
-      const res = await rollbackGovItem(activeItem.id, targetVersion, activeDocGovernance.version);
+      const res = await rollbackGovItem(itemId, targetVersion, activeDocGovernance.version);
+      if (!stillGovView(view, itemId)) return;
       if (res.demoContent !== undefined) {
-        useSpaceStore.getState().applyExternalRevision(activeItem.id, {
-          content: res.demoContent,
-          title: res.demoTitle,
-          revision: res.version,
-        });
-        if (res.demoTitle) setDocTitleDraft(res.demoTitle);
+        useSpaceStore.getState().applyExternalRevision(itemId, { content: res.demoContent, revision: res.version, title: res.demoTitle });
       } else if (spaceUserId && spaceTeamId) {
         await loadSpace(spaceUserId, spaceTeamId);
+        if (!stillGovView(view, itemId)) return;
+        if (res.readyItem) useSpaceStore.getState().applyExternalRevision(itemId, {
+          content: res.readyItem.content, title: res.readyItem.title, revision: res.readyItem.revision,
+        });
       }
+      const current = resolveSpaceItem(useSpaceStore.getState().items, itemId);
+      if (current) setDocTitleDraft(current.title);
       setDocSyncNonce((n) => n + 1);
-      setDocSubView('editor');
-      if (spaceTeamId) void loadGovQueue(spaceTeamId, selectedProjectId);
+      setActiveDraftId(null); setDocSubView('editor');
+      await loadGovDetail(itemId);
+      if (stillGovView(view, itemId) && spaceTeamId) void loadGovQueue(spaceTeamId, selectedProjectId);
     } catch {
-      // 错误已写入 store
+      if (stillGovView(view, itemId) && spaceUserId && spaceTeamId) {
+        await loadSpace(spaceUserId, spaceTeamId).catch(console.warn);
+        if (stillGovView(view, itemId)) { void loadGovDetail(itemId); void loadGovQueue(spaceTeamId, selectedProjectId); }
+      }
     }
   };
 
   const handleCreateDocFromGap = async (gap: GovernanceGapItem) => {
     if (!spaceUserId || !spaceTeamId) return;
-    const projectLabel = projectNamesById[gap.project_id] ?? null;
+    const projectLabel = projectNamesById[gap.project_id];
+    if (!projectLabel) return;
+    const view = govPageEpoch.current;
     const cleanTitle = gap.sample_question.replace(/[？?。！!]+$/, '').trim().slice(0, 60) || '未命名文档';
     try {
       await createDocument(spaceUserId, spaceTeamId, {
@@ -651,7 +707,7 @@ export function SpacePage() {
         title: `${cleanTitle}.md`,
         content: `# ${cleanTitle}\n\n`,
       });
-      await setGovGapState(gap.gap_key, spaceTeamId, gap.project_id, 'resolved');
+      if (stillGovView(view)) await setGovGapState(gap.gap_key, spaceTeamId, gap.project_id, 'resolved');
     } catch (error) {
       console.warn('Unable to create doc from gap', error);
     }
@@ -1348,6 +1404,7 @@ export function SpacePage() {
             draft={activeDraft}
             detail={activeDocGovernance}
             applying={govApplyingDraftId === activeDraft.id}
+            indexing={govIndexingItemId === activeItem.id}
             error={govError}
             onBack={() => {
               clearGovError();
@@ -1360,6 +1417,7 @@ export function SpacePage() {
           <SpaceVersionHistoryView
             detail={activeDocGovernance}
             rollingBack={govRollingBackItemId === activeItem.id}
+            indexing={govIndexingItemId === activeItem.id}
             error={govError}
             onBack={() => {
               clearGovError();
@@ -1393,7 +1451,7 @@ export function SpacePage() {
                   <input
                     value={docTitleDraft}
                     onFocus={() => {titleFocused.current=true;}}
-                    readOnly={activeItem.editable === false}
+                    readOnly={activeItem.editable === false || govIndexingItemId === activeItem.id || activeItem.ingestState === 'processing'}
                     onChange={(e) => setDocTitleDraft(e.target.value)}
                     onBlur={handleCommitHeaderTitle}
                     onKeyDown={(e) => {
@@ -1416,6 +1474,7 @@ export function SpacePage() {
                   <span role="status" title={saveErrors[`${currentUser?.id}:${activeItem.id}`] || undefined}
                     className={`mr-1 text-[12px] ${saveErrors[`${currentUser?.id}:${activeItem.id}`] ? 'text-danger' : 'text-tertiary'}`}>
                     {saveErrors[`${currentUser?.id}:${activeItem.id}`] ? '保存失败，草稿未保存'
+                      : govIndexingItemId === activeItem.id || activeItem.ingestState === 'processing' ? '索引中…'
                       : isSavingDoc || networkSaves[`${currentUser?.id}:${activeItem.id}`] ? '保存中…'
                         : activeItem.ingestState === 'failed' ? '原文已保存，收录失败；Ctrl/Cmd+S 重试'
                         : (useSpaceStore.getState().editingRevision(activeItem.id) ?? activeItem.revision ?? 0) < (activeItem.revision ?? 0)
@@ -1670,6 +1729,7 @@ export function SpacePage() {
                 {activeItem.type === 'document' && activeItem.editable !== false ? (
                   <WysiwygDocEditor
                     key={`${activeItem.id}:${docSyncNonce}`}
+                    readOnly={govIndexingItemId === activeItem.id || activeItem.ingestState === 'processing'}
                     initialMarkdown={useSpaceStore.getState().documentDraft(activeItem.id)?.content ?? activeItem.content}
                     autoFocus
                     locateText={activeLocateSnippet}

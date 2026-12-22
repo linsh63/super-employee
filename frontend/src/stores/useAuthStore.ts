@@ -72,6 +72,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   async logout() {
     clearBotSettingsSession();
+    clearTeamSession();
     set({ token: null, currentUser: null });
     try {
       await services.core.auth.logout();

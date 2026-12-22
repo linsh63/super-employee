@@ -1,3 +1,4 @@
+import type { SpaceItem } from '@/types/domain';
 import { apiRequest } from './httpClient';
 import { services } from '@/services/registry';
 import { DEMO_SPACE_ITEMS, DEMO_TEAM } from '@/services/mock/seed/demoSnapshot';
@@ -151,6 +152,46 @@ function generateIdempotencyKey(prefix: string): string {
     return `${prefix}_${crypto.randomUUID()}`;
   }
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export interface GovernanceRequestOptions { signal?: AbortSignal }
+
+/** Task completion is distinct from a successful write. Timeout keeps the
+ * server job intact; the normal revision poll will observe its eventual result. */
+export async function waitForGovernanceTask(taskId: string, options: GovernanceRequestOptions & {
+  timeoutMs?: number; intervalMs?: number;
+} = {}): Promise<SpaceItem | null> {
+  if (services.mode !== 'api') return null;
+  const controller = new AbortController();
+  let timedOut = false;
+  const abort = () => controller.abort();
+  options.signal?.addEventListener('abort', abort, { once: true });
+  if (options.signal?.aborted) controller.abort();
+  const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, options.timeoutMs ?? 60_000);
+  try {
+    while (true) {
+      controller.signal.throwIfAborted();
+      const item = await apiRequest<SpaceItem>(`/space/tasks/${encodeURIComponent(taskId)}`, {
+        cache: 'no-store', signal: controller.signal,
+      });
+      controller.signal.throwIfAborted();
+      if (item.ingestState === 'ready') return item;
+      await new Promise<void>((resolve, reject) => {
+        const cancel = () => { window.clearTimeout(timer); reject(new DOMException('Cancelled', 'AbortError')); };
+        const timer = window.setTimeout(() => {
+          controller.signal.removeEventListener('abort', cancel); resolve();
+        }, options.intervalMs ?? 500);
+        controller.signal.addEventListener('abort', cancel, { once: true });
+        if (controller.signal.aborted) cancel();
+      });
+    }
+  } catch (error) {
+    if (timedOut && !options.signal?.aborted) return null;
+    throw error;
+  } finally {
+    window.clearTimeout(timeout);
+    options.signal?.removeEventListener('abort', abort);
+  }
 }
 
 /* ===================== Demo Mode In-Memory State ===================== */
@@ -410,14 +451,14 @@ function cloneDocWithVersions(state: MockDocState): GovernanceDocumentItem {
 export const governanceApi = {
   async getQueue(
     teamId: string,
-    options?: { projectId?: string | null; kind?: GovernanceKind },
+    options?: { projectId?: string | null; kind?: GovernanceKind; signal?: AbortSignal },
   ): Promise<GovernanceQueueResponse> {
     const kind = options?.kind ?? 'all';
     if (services.mode === 'api') {
       const qs = new URLSearchParams({ team_id: teamId, kind });
       if (options?.projectId) qs.set('project_id', options.projectId);
       return apiRequest<GovernanceQueueResponse>(`/space/governance/queue?${qs.toString()}`, {
-        cache: 'no-store',
+        signal: options?.signal, cache: 'no-store',
       });
     }
     ensureMockState();
@@ -444,10 +485,10 @@ export const governanceApi = {
     };
   },
 
-  async getDocumentDetail(itemId: string): Promise<GovernanceDocumentItem | null> {
+  async getDocumentDetail(itemId: string, options: GovernanceRequestOptions = {}): Promise<GovernanceDocumentItem | null> {
     if (services.mode === 'api') {
       return apiRequest<GovernanceDocumentItem>(`/space/items/${encodeURIComponent(itemId)}/governance`, {
-        cache: 'no-store',
+        signal: options.signal, cache: 'no-store',
       });
     }
     ensureMockState();
@@ -485,11 +526,11 @@ export const governanceApi = {
     };
   },
 
-  async compileDraft(itemId: string): Promise<GovernanceDraftDetail> {
+  async compileDraft(itemId: string, options: GovernanceRequestOptions = {}): Promise<GovernanceDraftDetail> {
     if (services.mode === 'api') {
       return apiRequest<GovernanceDraftDetail>(
         `/space/items/${encodeURIComponent(itemId)}/revision-drafts`,
-        { method: 'POST' },
+        { method: 'POST', signal: options.signal },
       );
     }
     ensureMockState();
@@ -529,10 +570,10 @@ export const governanceApi = {
     return { ...draft };
   },
 
-  async getDraft(draftId: string): Promise<GovernanceDraftDetail> {
+  async getDraft(draftId: string, options: GovernanceRequestOptions = {}): Promise<GovernanceDraftDetail> {
     if (services.mode === 'api') {
       return apiRequest<GovernanceDraftDetail>(`/space/revision-drafts/${encodeURIComponent(draftId)}`, {
-        cache: 'no-store',
+        signal: options.signal, cache: 'no-store',
       });
     }
     ensureMockState();
@@ -543,12 +584,12 @@ export const governanceApi = {
     throw new Error('草案不存在或已失效');
   },
 
-  async applyDraft(draftId: string, expectedBaseVersion: number): Promise<GovernanceApplyResponse> {
+  async applyDraft(draftId: string, expectedBaseVersion: number, options: GovernanceRequestOptions = {}): Promise<GovernanceApplyResponse> {
     if (services.mode === 'api') {
       return apiRequest<GovernanceApplyResponse>(
         `/space/revision-drafts/${encodeURIComponent(draftId)}/apply`,
         {
-          method: 'POST',
+          method: 'POST', signal: options.signal,
           headers: { 'Idempotency-Key': generateIdempotencyKey('gov_apply') },
           body: JSON.stringify({ expected_base_version: expectedBaseVersion }),
         },
@@ -600,11 +641,11 @@ export const governanceApi = {
     throw new Error('草案不存在或已失效');
   },
 
-  async dismissDraft(draftId: string): Promise<{ id: string; status: 'dismissed' }> {
+  async dismissDraft(draftId: string, options: GovernanceRequestOptions = {}): Promise<{ id: string; status: 'dismissed' }> {
     if (services.mode === 'api') {
       return apiRequest<{ id: string; status: 'dismissed' }>(
         `/space/revision-drafts/${encodeURIComponent(draftId)}/dismiss`,
-        { method: 'POST' },
+        { method: 'POST', signal: options.signal },
       );
     }
     ensureMockState();
@@ -621,12 +662,13 @@ export const governanceApi = {
     itemId: string,
     targetVersion: number,
     expectedRevision: number,
+    options: GovernanceRequestOptions = {},
   ): Promise<GovernanceRollbackResponse> {
     if (services.mode === 'api') {
       return apiRequest<GovernanceRollbackResponse>(
         `/space/items/${encodeURIComponent(itemId)}/rollback`,
         {
-          method: 'POST',
+          method: 'POST', signal: options.signal,
           headers: { 'Idempotency-Key': generateIdempotencyKey('gov_rb') },
           body: JSON.stringify({
             target_version: targetVersion,
@@ -670,12 +712,13 @@ export const governanceApi = {
   async setGapState(
     gapKey: string,
     payload: { teamId: string; projectId: string; status: GovernanceGapStatus },
+    options: GovernanceRequestOptions = {},
   ): Promise<{ gap_key: string; status: GovernanceGapStatus }> {
     if (services.mode === 'api') {
       return apiRequest<{ gap_key: string; status: GovernanceGapStatus }>(
         `/space/governance/gaps/${encodeURIComponent(gapKey)}/state`,
         {
-          method: 'POST',
+          method: 'POST', signal: options.signal,
           body: JSON.stringify({
             team_id: payload.teamId,
             project_id: payload.projectId,

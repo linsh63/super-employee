@@ -101,6 +101,7 @@ export function SpaceRevisionDiffView({
   draft,
   detail,
   applying,
+  indexing = false,
   error,
   onBack,
   onApply,
@@ -109,6 +110,7 @@ export function SpaceRevisionDiffView({
   draft: GovernanceDraftDetail;
   detail: GovernanceDocumentItem | null | undefined;
   applying: boolean;
+  indexing?: boolean;
   error: string | null;
   onBack: () => void;
   onApply: () => void;
@@ -177,7 +179,7 @@ export function SpaceRevisionDiffView({
             }}
             className="h-8 rounded-lg border px-3.5 text-[13px] font-medium transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 cursor-pointer"
           >
-            {applying ? '应用中…' : '应用并升版'}
+            {indexing ? '索引中…' : applying ? '应用中…' : '应用并升版'}
           </button>
         </div>
       </header>
@@ -296,12 +298,14 @@ export function SpaceRevisionDiffView({
 export function SpaceVersionHistoryView({
   detail,
   rollingBack,
+  indexing = false,
   error,
   onBack,
   onRollback,
 }: {
   detail: GovernanceDocumentItem;
   rollingBack: boolean;
+  indexing?: boolean;
   error: string | null;
   onBack: () => void;
   onRollback: (targetVersion: number) => void;
@@ -404,7 +408,7 @@ export function SpaceVersionHistoryView({
                             style={{ borderColor: 'var(--se-divider)' }}
                             className="h-7 rounded-lg border px-2.5 text-[12px] text-secondary transition-colors hover:bg-[var(--se-row-hover)] hover:text-primary disabled:opacity-40 cursor-pointer"
                           >
-                            {rollingBack ? '回滚中…' : '回滚'}
+                            {indexing ? '索引中…' : rollingBack ? '回滚中…' : '回滚'}
                           </button>
                         )}
                       </div>
