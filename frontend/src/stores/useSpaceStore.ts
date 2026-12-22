@@ -42,11 +42,21 @@ async function writeDocument(context: ReturnType<typeof spaceContext>, itemId: s
   finally { if (documentWrites.get(key) === pending) documentWrites.delete(key); }
 }
 
+const sessionCleanupCallbacks = new Set<() => void>();
+
+export function registerSpaceSessionCleanup(callback: () => void) {
+  sessionCleanupCallbacks.add(callback);
+  return () => {
+    sessionCleanupCallbacks.delete(callback);
+  };
+}
+
 export function clearSpaceSession() {
   spaceEpoch += 1;
   editingRevisions.clear();
   documentDrafts.clear();
   loadSequence += 1;
+  for (const cleanup of sessionCleanupCallbacks) cleanup();
   useSpaceStore.setState(useSpaceStore.getInitialState());
 }
 
@@ -108,8 +118,9 @@ interface SpaceState {
   createDocument: (
     userId: string,
     teamId: string,
-    initialFilters?: { project?: string | null; tag?: string | null },
+    initialFilters?: { project?: string | null; tag?: string | null; title?: string; content?: string },
   ) => Promise<SpaceItem>;
+  applyExternalRevision: (itemId: string, patch: { content: string; title?: string; revision?: number }) => void;
   uploadFiles: (
     userId: string,
     teamId: string,
@@ -421,8 +432,8 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
     const created = await services.core.space.createDocument({
       userId,
       teamId,
-      title: '未命名文档.md',
-      content: '',
+      title: initialFilters?.title?.trim() || '未命名文档.md',
+      content: initialFilters?.content ?? '',
       tags,
       personalTags,
     });
@@ -441,6 +452,28 @@ export const useSpaceStore = create<SpaceState>((set, get) => ({
     });
     refreshWhenIndexed(created);
     return created;
+  },
+
+  applyExternalRevision(itemId, patch) {
+    const context = spaceContext(get());
+    const key = editKey(context, itemId);
+    documentDrafts.delete(key);
+    if (patch.revision !== undefined) {
+      editingRevisions.set(key, patch.revision);
+    }
+    set((state) => ({
+      items: state.items.map((item) =>
+        item.id === itemId
+          ? {
+              ...item,
+              content: patch.content,
+              title: patch.title ?? item.title,
+              revision: patch.revision ?? (item.revision ?? 1) + 1,
+              sizeLabel: `${new TextEncoder().encode(patch.content).length} B`,
+            }
+          : item,
+      ),
+    }));
   },
 
   async uploadFiles(userId, teamId, files, initialFilters) {

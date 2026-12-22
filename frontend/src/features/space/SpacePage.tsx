@@ -7,8 +7,10 @@ import { Button } from '@openai/apps-sdk-ui/components/Button';
 import {
   Chat,
   Check,
+  CheckCircle,
   ChevronDown,
   ChevronLeft,
+  Clock,
   CloseBold,
   ComposeEditSquare,
   DotsHorizontal,
@@ -34,9 +36,17 @@ import { Popover } from '@openai/apps-sdk-ui/components/Popover';
 import { ShimmerText } from '@openai/apps-sdk-ui/components/ShimmerText';
 import { SidebarListSearch } from '@/components/sidebar/SidebarListSearch';
 import { TeamSwitcherMenu } from '@/components/team/TeamSwitcherMenu';
+import {
+  SpaceDocGovernanceBar,
+  SpaceRevisionDiffView,
+  SpaceVersionHistoryView,
+} from '@/features/space/SpaceDocGovernancePanel';
+import { SpaceGovernanceView } from '@/features/space/SpaceGovernanceView';
 import { WysiwygDocEditor } from '@/features/space/WysiwygDocEditor';
 import { services } from '@/services/registry';
+import type { GovernanceDocumentItem, GovernanceGapItem } from '@/services/api/governanceApi';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { useGovernanceStore } from '@/stores/useGovernanceStore';
 import { useLayoutStore } from '@/stores/useLayoutStore';
 import { GENERAL_PROJECT_FILTER, GENERAL_SCOPE_TAG, resolveSpaceItem, useSpaceStore } from '@/stores/useSpaceStore';
 import { crudErrorMessage, useCrudAction } from '@/hooks/useCrudAction';
@@ -305,7 +315,31 @@ export function SpacePage() {
   } = useLayoutStore();
 
   // 侧边栏与列表交互态
+  const [spaceSection, setSpaceSection] = useState<'all' | 'governance'>('all');
+  const [docSubView, setDocSubView] = useState<'editor' | 'diff' | 'versions'>('editor');
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const [docSyncNonce, setDocSyncNonce] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
+
+  const {
+    queue: govQueue,
+    detailsByItemId: govDetails,
+    draftsById: govDrafts,
+    loadingQueue: govLoadingQueue,
+    compilingItemId: govCompilingItemId,
+    applyingDraftId: govApplyingDraftId,
+    rollingBackItemId: govRollingBackItemId,
+    error: govError,
+    loadQueue: loadGovQueue,
+    loadDocumentDetail: loadGovDetail,
+    compileDraft: compileGovDraft,
+    loadDraft: loadGovDraft,
+    applyDraft: applyGovDraft,
+    dismissDraft: dismissGovDraft,
+    rollbackItem: rollbackGovItem,
+    setGapState: setGovGapState,
+    clearError: clearGovError,
+  } = useGovernanceStore();
   const [projectQuery, setProjectQuery] = useState<string | null>(null);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
@@ -440,6 +474,38 @@ export function SpacePage() {
     () => spaceReady ? items.find((it) => it.id === activeItemId) ?? null : null,
     [items, activeItemId, spaceReady],
   );
+
+  const projectNamesById = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (activeTeam?.sharedProjectId) map[activeTeam.sharedProjectId] = GENERAL_SCOPE_TAG;
+    for (const proj of activeTeam?.projects ?? []) {
+      map[proj.id] = proj.name;
+    }
+    return map;
+  }, [activeTeam]);
+
+  const selectedProjectId = useMemo(() => {
+    if (!selectedProject || !activeTeam) return null;
+    if (selectedProject === GENERAL_PROJECT_FILTER) return activeTeam.sharedProjectId ?? null;
+    return activeTeam.projects.find((p) => p.name === selectedProject)?.id ?? null;
+  }, [selectedProject, activeTeam]);
+
+  const activeDocGovernance = activeItem ? govDetails[activeItem.id] : null;
+  const activeDraft = activeDraftId ? govDrafts[activeDraftId] ?? null : null;
+  const govBadgeCount = (govQueue?.doc_count ?? 0) + (govQueue?.gap_count ?? 0);
+
+  useEffect(() => {
+    if (!spaceReady || !spaceTeamId) return;
+    void loadGovQueue(spaceTeamId, selectedProjectId);
+  }, [spaceReady, spaceTeamId, selectedProjectId, spaceSection, loadGovQueue]);
+
+  useEffect(() => {
+    setDocSubView('editor');
+    setActiveDraftId(null);
+    clearGovError();
+    if (!activeItem || activeItem.type !== 'document') return;
+    void loadGovDetail(activeItem.id);
+  }, [activeItem?.id, activeItem?.type, loadGovDetail, clearGovError]);
   useEffect(() => {
     if (activeItem?.editable !== false && activeItem) useSpaceStore.getState().beginEditing(activeItem.id,activeItem.revision);
     // Keep the editor's base revision until it acknowledges its own write or is reopened.
@@ -474,15 +540,133 @@ export function SpacePage() {
   // 用户手动切到别的视图或文件时清理引用定位高亮
   const handleSelectAllView = () => {
     listReturnPosition.current = null;
+    setSpaceSection('all');
+    setDocSubView('editor');
+    setActiveDraftId(null);
     clearLocateTarget();
     selectAllView();
     closeMobileDrawer();
+  };
+
+  const handleSelectGovernanceView = () => {
+    listReturnPosition.current = null;
+    setSpaceSection('governance');
+    setDocSubView('editor');
+    setActiveDraftId(null);
+    clearLocateTarget();
+    closeItem();
+    closeMobileDrawer();
+    if (spaceTeamId) void loadGovQueue(spaceTeamId, selectedProjectId);
+  };
+
+  const handleOpenGovDoc = (doc: GovernanceDocumentItem) => {
+    clearLocateTarget();
+    openItem(doc.id);
+  };
+
+  const handleOpenDraft = async (draftId: string) => {
+    try {
+      const draft = await loadGovDraft(draftId);
+      setActiveDraftId(draft.id);
+      setDocSubView('diff');
+    } catch {
+      // 错误已写入 store
+    }
+  };
+
+  const handleCompileDraft = async (itemId: string) => {
+    try {
+      const draft = await compileGovDraft(itemId);
+      setActiveDraftId(draft.id);
+      setDocSubView('diff');
+      if (spaceTeamId) void loadGovQueue(spaceTeamId, selectedProjectId);
+    } catch {
+      // 错误已写入 store
+    }
+  };
+
+  const handleApplyDraft = async () => {
+    if (!activeItem || !activeDraft) return;
+    try {
+      const res = await applyGovDraft(activeDraft.id, activeDraft.base_version);
+      if (res.demoContent !== undefined) {
+        useSpaceStore.getState().applyExternalRevision(activeItem.id, {
+          content: res.demoContent,
+          revision: res.appliedVersion,
+        });
+      } else if (spaceUserId && spaceTeamId) {
+        await loadSpace(spaceUserId, spaceTeamId);
+      }
+      setDocSyncNonce((n) => n + 1);
+      setActiveDraftId(null);
+      setDocSubView('editor');
+      await loadGovDetail(activeItem.id);
+      if (spaceTeamId) void loadGovQueue(spaceTeamId, selectedProjectId);
+    } catch {
+      // 错误已写入 store
+    }
+  };
+
+  const handleDismissDraft = async () => {
+    if (!activeItem || !activeDraft) return;
+    try {
+      await dismissGovDraft(activeDraft.id, activeItem.id);
+      setActiveDraftId(null);
+      setDocSubView('editor');
+      if (spaceTeamId) void loadGovQueue(spaceTeamId, selectedProjectId);
+    } catch {
+      // 错误已写入 store
+    }
+  };
+
+  const handleRollbackItem = async (targetVersion: number) => {
+    if (!activeItem || !activeDocGovernance) return;
+    try {
+      const res = await rollbackGovItem(activeItem.id, targetVersion, activeDocGovernance.version);
+      if (res.demoContent !== undefined) {
+        useSpaceStore.getState().applyExternalRevision(activeItem.id, {
+          content: res.demoContent,
+          title: res.demoTitle,
+          revision: res.version,
+        });
+        if (res.demoTitle) setDocTitleDraft(res.demoTitle);
+      } else if (spaceUserId && spaceTeamId) {
+        await loadSpace(spaceUserId, spaceTeamId);
+      }
+      setDocSyncNonce((n) => n + 1);
+      setDocSubView('editor');
+      if (spaceTeamId) void loadGovQueue(spaceTeamId, selectedProjectId);
+    } catch {
+      // 错误已写入 store
+    }
+  };
+
+  const handleCreateDocFromGap = async (gap: GovernanceGapItem) => {
+    if (!spaceUserId || !spaceTeamId) return;
+    const projectLabel = projectNamesById[gap.project_id] ?? null;
+    const cleanTitle = gap.sample_question.replace(/[？?。！!]+$/, '').trim().slice(0, 60) || '未命名文档';
+    try {
+      await createDocument(spaceUserId, spaceTeamId, {
+        project: projectLabel,
+        title: `${cleanTitle}.md`,
+        content: `# ${cleanTitle}\n\n`,
+      });
+      await setGovGapState(gap.gap_key, spaceTeamId, gap.project_id, 'resolved');
+    } catch (error) {
+      console.warn('Unable to create doc from gap', error);
+    }
+  };
+
+  const handleDismissGap = (gap: GovernanceGapItem) => {
+    if (!spaceTeamId) return;
+    void setGovGapState(gap.gap_key, spaceTeamId, gap.project_id, 'dismissed');
   };
 
   const handleToggleSidebarFilter = (scope: SpaceTagScope, name: string) => {
     listReturnPosition.current = null;
     clearLocateTarget();
     if (scope === 'personal') {
+      setSpaceSection('all');
       toggleTagFilter(name);
     } else {
       toggleProjectFilter(name);
@@ -1053,18 +1237,18 @@ export function SpacePage() {
         />
       </div>
 
-      {/* 主导航：All */}
-      <div className="px-2 pt-0.5">
+      {/* 主导航：All / 待治理 */}
+      <div className="space-y-0.5 px-2 pt-0.5">
         <button
           type="button"
           onClick={handleSelectAllView}
           style={{
             backgroundColor:
-              !selectedProject && !selectedTag && !activeItemId
+              spaceSection === 'all' && !selectedProject && !selectedTag && !activeItemId
                 ? 'var(--se-row-active)'
                 : undefined,
             color:
-              !selectedProject && !selectedTag && !activeItemId
+              spaceSection === 'all' && !selectedProject && !selectedTag && !activeItemId
                 ? 'var(--se-sidebar-title)'
                 : 'var(--se-sidebar-item)',
           }}
@@ -1072,6 +1256,30 @@ export function SpacePage() {
         >
           <Stack className="size-[16px] shrink-0 text-secondary" />
           <span>All</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleSelectGovernanceView}
+          style={{
+            backgroundColor:
+              spaceSection === 'governance' && !activeItemId
+                ? 'var(--se-row-active)'
+                : undefined,
+            color:
+              spaceSection === 'governance' && !activeItemId
+                ? 'var(--se-sidebar-title)'
+                : 'var(--se-sidebar-item)',
+          }}
+          className="flex h-9 w-full items-center justify-between rounded-[10px] px-2.5 text-[14px] transition-colors hover:bg-[var(--se-row-hover)] cursor-pointer"
+        >
+          <span className="flex items-center gap-2.5">
+            <CheckCircle className="size-[16px] shrink-0 text-secondary" />
+            <span>待治理</span>
+          </span>
+          {govBadgeCount > 0 && (
+            <span className="text-[12px] text-tertiary tabular-nums">{govBadgeCount}</span>
+          )}
         </button>
       </div>
 
@@ -1135,7 +1343,31 @@ export function SpacePage() {
         style={{ backgroundColor: 'var(--se-canvas-bg)' }}
         className="relative flex min-w-0 flex-1 flex-col overflow-hidden"
       >
-        {activeItem ? (
+        {activeItem && docSubView === 'diff' && activeDraft ? (
+          <SpaceRevisionDiffView
+            draft={activeDraft}
+            detail={activeDocGovernance}
+            applying={govApplyingDraftId === activeDraft.id}
+            error={govError}
+            onBack={() => {
+              clearGovError();
+              setDocSubView('editor');
+            }}
+            onApply={() => void handleApplyDraft()}
+            onDismiss={() => void handleDismissDraft()}
+          />
+        ) : activeItem && docSubView === 'versions' && activeDocGovernance ? (
+          <SpaceVersionHistoryView
+            detail={activeDocGovernance}
+            rollingBack={govRollingBackItemId === activeItem.id}
+            error={govError}
+            onBack={() => {
+              clearGovError();
+              setDocSubView('editor');
+            }}
+            onRollback={(v) => void handleRollbackItem(v)}
+          />
+        ) : activeItem ? (
           /* ===================== 文件查看 / 编辑页 ===================== */
           <>
             <header
@@ -1238,6 +1470,20 @@ export function SpacePage() {
                         <span>管理标签</span>
                       </div>
                     </Menu.Item>
+                    {activeItem.type === 'document' && (
+                      <Menu.Item
+                        onSelect={() => {
+                          clearGovError();
+                          void loadGovDetail(activeItem.id);
+                          setDocSubView('versions');
+                        }}
+                      >
+                        <div className="flex items-center gap-2 text-[13px]">
+                          <Clock className="size-4 text-secondary" />
+                          <span>版本历史</span>
+                        </div>
+                      </Menu.Item>
+                    )}
                     <Menu.Item
                       disabled={activeItem.editable === false}
                       onSelect={() =>
@@ -1264,6 +1510,16 @@ export function SpacePage() {
                 </Menu>
               </div>
             </header>
+
+            {activeItem.type === 'document' && (
+              <SpaceDocGovernanceBar
+                detail={activeDocGovernance}
+                compiling={govCompilingItemId === activeItem.id}
+                error={govError}
+                onOpenDraft={(draftId) => void handleOpenDraft(draftId)}
+                onCompileDraft={() => void handleCompileDraft(activeItem.id)}
+              />
+            )}
 
             {/* 正文居中画布 */}
             <div className="flex-1 overflow-y-auto px-6 py-7 sm:px-10">
@@ -1413,7 +1669,7 @@ export function SpacePage() {
                 {/* 正文区：文档所见即所得直接编辑，会议与群聊只读保真 */}
                 {activeItem.type === 'document' && activeItem.editable !== false ? (
                   <WysiwygDocEditor
-                    key={activeItem.id}
+                    key={`${activeItem.id}:${docSyncNonce}`}
                     initialMarkdown={useSpaceStore.getState().documentDraft(activeItem.id)?.content ?? activeItem.content}
                     autoFocus
                     locateText={activeLocateSnippet}
@@ -1471,6 +1727,25 @@ export function SpacePage() {
               )}
             </div>
           </div>
+        ) : spaceSection === 'governance' ? (
+          <SpaceGovernanceView
+            queue={govQueue}
+            loading={govLoadingQueue}
+            error={govError}
+            selectedProjectName={
+              selectedProject
+                ? selectedProject === GENERAL_PROJECT_FILTER
+                  ? '通用'
+                  : selectedProject
+                : null
+            }
+            isGeneralProject={selectedProject === GENERAL_PROJECT_FILTER}
+            projectNamesById={projectNamesById}
+            onClearProject={clearProjectFilter}
+            onOpenDoc={handleOpenGovDoc}
+            onCreateDocFromGap={(gap) => void handleCreateDocFromGap(gap)}
+            onDismissGap={handleDismissGap}
+          />
         ) : (
           /* ===================== 团队空间列表 / 网格页 ===================== */
           <div ref={listScrollRef} className="flex-1 overflow-y-auto">
