@@ -67,6 +67,7 @@ interface BotSettingsState {
 }
 let epoch = 0;
 let sequence = 0;
+let policySequence = 0;
 const empty = () => ({ userId: null, teamId: null, byTeam: {}, revision: 0, loading: false, saving: false,
   ready: false, canEdit: false, ownerProjectIds: [], projectIds: [], notice: null, policies: [], policyBusy: false, policyError: null });
 
@@ -267,8 +268,75 @@ async function readPolicies(projectIds: string[]) {
   };
 }
 
+type SaveCycle = {
+  epoch: number; userId: string; teamId: string; confirmed: BotTeamSettings; revision: number;
+  pending: BotSettingsPatch; waiters: Array<() => void>; refreshPolicies: boolean;
+};
+let saveCycle: SaveCycle | null = null;
+
+function mergePatch(first: BotSettingsPatch, last: BotSettingsPatch): BotSettingsPatch {
+  return { ...first, ...last, capabilities: { ...first.capabilities, ...last.capabilities } };
+}
+function applyPatch(settings: BotTeamSettings, patch: BotSettingsPatch): BotTeamSettings {
+  return { autonomyLevel: patch.autonomy_level ?? settings.autonomyLevel,
+    capabilities: { ...settings.capabilities, ...patch.capabilities } };
+}
+function acknowledged(settings: { autonomy_level: BotAutonomyLevel; capabilities: BotCapabilities }): BotTeamSettings {
+  return { autonomyLevel: settings.autonomy_level, capabilities: { ...DEFAULT_BOT_SETTINGS.capabilities, ...settings.capabilities } };
+}
+function discardSave() {
+  const previous = saveCycle; saveCycle = null;
+  previous?.waiters.splice(0).forEach(resolve => resolve());
+}
+
+async function saveInBackground(cycle: SaveCycle, get: () => BotSettingsState, set: (state: Partial<BotSettingsState>) => void) {
+  const valid = () => saveCycle === cycle && cycle.epoch === epoch
+    && get().userId === cycle.userId && get().teamId === cycle.teamId;
+  try {
+    while (valid() && (cycle.pending.autonomy_level !== undefined || Object.keys(cycle.pending.capabilities ?? {}).length)) {
+      if (!get().canEdit) break;
+      const patch = cycle.pending; cycle.pending = {};
+      const result = await botSettingsApi.update(cycle.teamId, patch, cycle.revision);
+      if (!valid()) return;
+      cycle.confirmed = acknowledged(result); cycle.revision = result.revision;
+      // Overlay edits queued while this request was pending: an old ACK must
+      // never visibly revert the most recent click or lose a different switch.
+      set({ byTeam: { [cycle.teamId]: applyPatch(cycle.confirmed, cycle.pending) }, revision: cycle.revision });
+    }
+  } catch (error) {
+    if (!valid()) return;
+    cycle.pending = {}; cycle.refreshPolicies = false;
+    if (error instanceof ApiError && error.status === 409) {
+      // Do not blindly retry another member's change. Temporarily stop edits
+      // only during conflict recovery, then expose the actual server version.
+      set({ ready: false, byTeam: { [cycle.teamId]: cycle.confirmed } });
+      try {
+        const latest = await botSettingsApi.get(cycle.teamId);
+        if (!valid()) return;
+        set({ byTeam: { [cycle.teamId]: acknowledged(latest) }, ready: true, revision: latest.revision,
+          notice: '设置已由其他成员更新，已为你刷新，请确认后再修改' });
+      } catch {
+        if (valid()) set({ ready: false, byTeam: {}, notice: '设置已变更，暂时无法刷新，请稍后重试' });
+      }
+    } else if (error instanceof ApiError && [401,403,404].includes(error.status)) {
+      policySequence += 1;
+      set({ canEdit: false, ready: false, byTeam: {}, policies: [], policyBusy: false, notice: '当前权限已变更，请刷新后重试' });
+    } else {
+      set({ byTeam: { [cycle.teamId]: cycle.confirmed }, revision: cycle.revision,
+        notice: '保存失败，已恢复上次确认的设置，请稍后重试' });
+    }
+  } finally {
+    if (valid()) {
+      const refresh = cycle.refreshPolicies;
+      saveCycle = null; set({ saving: false });
+      cycle.waiters.splice(0).forEach(resolve => resolve());
+      if (refresh) void get().refreshPolicies();
+    }
+  }
+}
+
 export function clearBotSettingsSession() {
-  epoch += 1; sequence += 1;
+  epoch += 1; sequence += 1; policySequence += 1; discardSave();
   useBotSettingsStore.setState(empty());
 }
 
@@ -276,13 +344,17 @@ export const useBotSettingsStore = create<BotSettingsState>((set, get) => ({
   ...empty(),
   async load(userId, teamId, canEdit, projectIds, ownerProjectIds) {
     const changed = get().userId !== userId || get().teamId !== teamId;
-    if (changed) { epoch += 1; set({ ...empty(), userId, teamId }); }
+    if (changed) { epoch += 1; policySequence += 1; discardSave(); set({ ...empty(), userId, teamId }); }
     set({ canEdit, ownerProjectIds, projectIds });
+    if (!canEdit && saveCycle) {
+      const confirmed = saveCycle.confirmed; discardSave();
+      set({ saving: false, byTeam: { [teamId]: confirmed } });
+    }
     // A refresh must not invalidate an in-flight mutation of the same scope.
     if (!changed && (get().saving || get().policyBusy)) return;
     const e = epoch; const seq = ++sequence;
     const valid = () => e === epoch && seq === sequence && get().userId === userId && get().teamId === teamId;
-    set({ loading: true, notice: null });
+    set({ loading: !get().ready, notice: null });
     if (services.mode !== 'api') {
       const nextPolicies = changed || get().policies.length === 0
         ? buildMockPolicies(projectIds, ownerProjectIds)
@@ -301,8 +373,7 @@ export const useBotSettingsStore = create<BotSettingsState>((set, get) => ({
       if (settings.revision < get().revision) { set({ loading: false }); return; }
       set({ byTeam: { [teamId]: { autonomyLevel: settings.autonomy_level, capabilities: settings.capabilities } },
         revision: settings.revision, loading: false, ready: true });
-      const policyState = await readPolicies(projectIds);
-      if (valid()) set(policyState);
+      await get().refreshPolicies();
     } catch (error) {
       if (!valid()) return;
       set({ loading: false, ready: false, byTeam: {}, policies: [], notice: error instanceof ApiError && error.status === 404
@@ -311,50 +382,34 @@ export const useBotSettingsStore = create<BotSettingsState>((set, get) => ({
   },
   async update(patch) {
     const state = get(); const teamId = state.teamId;
-    if (!teamId || !state.userId || !state.ready || !state.canEdit || state.loading || state.saving || state.policyBusy) return;
-    const e = epoch; const seq = ++sequence;
-    const valid = () => epoch === e && sequence === seq;
+    if (!teamId || !state.userId || !state.ready || !state.canEdit) return;
+    const current = state.byTeam[teamId] ?? DEFAULT_BOT_SETTINGS;
+    const next = applyPatch(current, patch);
+    if (next.autonomyLevel === current.autonomyLevel && Object.keys(next.capabilities).every(
+      key => next.capabilities[key as keyof BotCapabilities] === current.capabilities[key as keyof BotCapabilities])) return;
+    sequence += 1; // Fence a pre-click focus/settings GET, not policy requests.
     if (services.mode !== 'api') {
-      const current = state.byTeam[teamId] ?? DEFAULT_BOT_SETTINGS;
-      set({ byTeam: { [teamId]: { autonomyLevel: patch.autonomy_level ?? current.autonomyLevel,
-        capabilities: { ...current.capabilities, ...patch.capabilities } } } });
-      return;
+      set({ byTeam: { [teamId]: next } }); return;
     }
-    set({ saving: true, notice: null });
-    try {
-      const result = await botSettingsApi.update(teamId, patch, state.revision);
-      if (!valid()) return;
-      set({ byTeam: { [teamId]: { autonomyLevel: result.autonomy_level, capabilities: result.capabilities } }, revision: result.revision });
-      const policyState = await readPolicies(state.projectIds);
-      if (valid()) set(policyState);
-    } catch (error) {
-      if (!valid()) return;
-      if (error instanceof ApiError && error.status === 409) {
-        try {
-          const latest = await botSettingsApi.get(teamId);
-          if (!valid()) return;
-          set({ byTeam: { [teamId]: { autonomyLevel: latest.autonomy_level, capabilities: latest.capabilities } },
-            revision: latest.revision, notice: '设置已由其他成员更新，已为你刷新，请确认后再修改' });
-        } catch {
-          if (valid()) set({ ready: false, byTeam: {}, notice: '设置已变更，暂时无法刷新，请稍后重试' });
-        }
-      } else if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
-        set({ canEdit: false, ready: false, byTeam: {}, policies: [], notice: '当前权限已变更，请刷新后重试' });
-      } else set({ notice: '保存失败，未更改当前设置，请稍后重试' });
-    } finally { if (valid()) set({ saving: false }); }
+    const start = saveCycle === null;
+    if (start) saveCycle = { epoch, userId: state.userId, teamId, confirmed: current, revision: state.revision,
+      pending: {}, waiters: [], refreshPolicies: false };
+    const cycle = saveCycle!;
+    cycle.pending = mergePatch(cycle.pending, patch);
+    cycle.refreshPolicies ||= patch.autonomy_level !== undefined || patch.capabilities?.teamMemory !== undefined;
+    const finished = new Promise<void>(resolve => cycle.waiters.push(resolve));
+    set({ byTeam: { [teamId]: next }, saving: true, notice: null });
+    if (start) void saveInBackground(cycle, get, set);
+    return finished;
   },
   async refreshPolicies() {
     const state = get();
     if (services.mode !== 'api' || !state.teamId || !state.userId || !state.ready || state.saving || state.policyBusy) return;
-    const e = epoch; const seq = ++sequence;
-    const valid = () => e === epoch && seq === sequence && get().userId === state.userId && get().teamId === state.teamId;
-    set({ policyBusy: true, policyError: null });
-    try {
-      const policyState = await readPolicies(state.projectIds);
-      if (valid()) set(policyState);
-    } finally {
-      if (valid()) set({ policyBusy: false });
-    }
+    const e = epoch; const seq = ++policySequence;
+    const valid = () => e === epoch && seq === policySequence && get().userId === state.userId && get().teamId === state.teamId;
+    const revision = state.revision;
+    const policyState = await readPolicies(state.projectIds);
+    if (valid() && get().revision === revision && !get().saving) set(policyState);
   },
   async replayOwnedProjects() {
     const state = get();
@@ -388,8 +443,8 @@ export const useBotSettingsStore = create<BotSettingsState>((set, get) => ({
       });
       return;
     }
-    const e = epoch; const seq = ++sequence;
-    const valid = () => e === epoch && seq === sequence && get().userId === state.userId && get().teamId === state.teamId;
+    const e = epoch; const seq = ++policySequence;
+    const valid = () => e === epoch && seq === policySequence && get().userId === state.userId && get().teamId === state.teamId;
     set({ policyBusy: true, policyError: null });
     try {
       const replayResults = await Promise.allSettled(owned.map(id => botSettingsApi.replay(id)));
@@ -407,7 +462,7 @@ export const useBotSettingsStore = create<BotSettingsState>((set, get) => ({
   },
   async decide(policy, action) {
     const state = get(); const teamId = state.teamId;
-    if (!teamId || !state.ready || state.loading || state.saving || state.policyBusy || !state.ownerProjectIds.includes(policy.project_id)) return;
+    if (!teamId || !state.ready || state.loading || state.policyBusy || !state.ownerProjectIds.includes(policy.project_id)) return;
     if (services.mode !== 'api') {
       set({
         policyError: null,
@@ -415,24 +470,22 @@ export const useBotSettingsStore = create<BotSettingsState>((set, get) => ({
       });
       return;
     }
-    const e = epoch; const seq = ++sequence; const valid = () => e === epoch && seq === sequence;
+    const e = epoch; const seq = ++policySequence; const valid = () => e === epoch && seq === policySequence;
     set({ policyBusy: true, policyError: null });
     try {
-      await botSettingsApi.decide(policy.project_id, policy.id, action);
+      const result = await botSettingsApi.decide(policy.project_id, policy.id, action);
       if (!valid()) return;
-      const rows = await botSettingsApi.policies(policy.project_id);
-      if (!valid()) return;
-      set({ policies: [...get().policies.filter(p => p.project_id !== policy.project_id), ...rows] });
+      set({ policies: get().policies.map(p => p.id === policy.id ? { ...p, ...result } : p) });
     } catch (error) {
       if (!valid()) return;
       set({ policies: get().policies.filter(p => p.project_id !== policy.project_id), policyError:
         error instanceof ApiError && (error.status === 404 || error.status === 409) ? '策略状态或权限已变更，请刷新后重试' : '策略操作未确认，请刷新查看最新状态' });
-    } finally { if (valid()) set({ policyBusy: false }); }
+    } finally { if (valid()) { set({ policyBusy: false }); void get().refreshPolicies(); } }
   },
   async votePolicy(policy, vote, voter) {
     const state = get();
     const teamId = state.teamId;
-    if (!teamId || !state.userId || !state.ready || state.loading || state.saving || state.policyBusy) return null;
+    if (!teamId || !state.userId || !state.ready || state.loading || state.policyBusy) return null;
     if (policy.status !== 'proposed') return null;
     if (services.mode !== 'api') {
       const info = voter ?? { userId: state.userId, userName: '我', avatarText: '我', avatarColor: 'primary' };
@@ -443,16 +496,14 @@ export const useBotSettingsStore = create<BotSettingsState>((set, get) => ({
       });
       return updated;
     }
-    const e = epoch; const seq = ++sequence; const valid = () => e === epoch && seq === sequence;
+    const e = epoch; const seq = ++policySequence; const valid = () => e === epoch && seq === policySequence;
     set({ policyBusy: true, policyError: null });
     try {
       const result = policy.my_vote === vote
         ? await botSettingsApi.withdrawPolicyVote(policy.project_id, policy.id)
         : await botSettingsApi.votePolicy(policy.project_id, policy.id, vote);
       if (!valid()) return null;
-      const rows = await botSettingsApi.policies(policy.project_id);
-      if (!valid()) return null;
-      set({ policies: [...get().policies.filter(p => p.project_id !== policy.project_id), ...rows] });
+      set({ policies: get().policies.map(p => p.id === policy.id ? { ...p, ...result } : p) });
       return result;
     } catch (error) {
       if (!valid()) return null;
@@ -463,7 +514,7 @@ export const useBotSettingsStore = create<BotSettingsState>((set, get) => ({
       });
       return null;
     } finally {
-      if (valid()) set({ policyBusy: false });
+      if (valid()) { set({ policyBusy: false }); void get().refreshPolicies(); }
     }
   },
   setAutonomyLevel(teamId, level) {

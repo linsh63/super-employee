@@ -168,7 +168,7 @@ export function BotPage() {
   const authorityRevision = currentUser?.accessRevision;
   const teamRevision = currentUser?.teamRevision;
   const botScopeReady = bot.userId === currentUser?.id && bot.teamId === teamKey && bot.ready;
-  const disabled = !canEdit || !botScopeReady || bot.loading || bot.saving || bot.policyBusy;
+  const disabled = !canEdit || !bot.canEdit || !botScopeReady;
   const visiblePolicies = botScopeReady ? bot.policies : [];
   const activePolicyCount = useMemo(
     () => visiblePolicies.filter((p) => p.status === 'active').length,
@@ -553,7 +553,7 @@ export function BotPage() {
             projectNames={projectNames}
             memberNames={memberNames}
             ownerProjectIds={botScopeReady ? ownerProjectIds : []}
-            busy={bot.loading || bot.saving || bot.policyBusy}
+            busy={!botScopeReady || bot.policyBusy}
             error={bot.policyError}
             onDecide={(policy, action) => void bot.decide(policy, action)}
             onVote={(policy, vote) => void bot.votePolicy(policy, vote, currentVoter)}
