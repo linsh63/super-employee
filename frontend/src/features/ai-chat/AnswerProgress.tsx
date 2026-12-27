@@ -1,7 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { ChevronRight } from '@openai/apps-sdk-ui/components/Icon';
 import { ShimmerText } from '@openai/apps-sdk-ui/components/ShimmerText';
-import { progressLabel } from '@/services/api/chatMessage';
+import { isVisibleProgressStep, progressLabel } from '@/services/api/chatMessage';
 import type { AiMessage } from '@/types/domain';
 
 export function AnswerProgress({ message }: { message: AiMessage }) {
@@ -22,7 +22,7 @@ export function AnswerProgress({ message }: { message: AiMessage }) {
 
   if (!isPending && !workedDuration) return null;
 
-  const steps = progress?.filter((step) => step.status !== 'skipped') ?? [];
+  const steps = progress?.filter(isVisibleProgressStep) ?? [];
   const labels = isPending || !thoughtSummary
     ? steps.map((step) => ({ text: progressLabel(step), running: isPending && step.status === 'running' }))
     : thoughtSummary.split('\n').map((text) => ({ text, running: false }));
