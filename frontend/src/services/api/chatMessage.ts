@@ -35,7 +35,21 @@ const steps: Record<string, string> = {
   'tool:read_source_section': '分段精读原文条款',
   'tool:list_stale_docs': '巡检过时与冲突文档',
   'tool:propose_doc_revision': '起草活文档修订 Diff',
+  'tool:load_skill': '按需加载场景 Skill 规程',
+  'tool:ask_clarification': '发起项目/时间范围澄清',
+  'tool:reply_conversational': '生成会话回复',
+  'tool:report_insufficient_evidence': '核验证据缺口',
+  'tool:report_pending_confirmation': '标记待确认规则冲突',
+  grounding_guard: '实时取证门禁校验',
 };
+
+const nonEvidenceToolStages = new Set([
+  'tool:load_skill',
+  'tool:ask_clarification',
+  'tool:reply_conversational',
+  'tool:report_insufficient_evidence',
+  'tool:report_pending_confirmation',
+]);
 
 export function progressLabel(step: ChatProgress) {
   const label = steps[step.stage] ?? (step.tool_name ? `调用工具 ${step.tool_name}` : '处理请求');
@@ -47,7 +61,9 @@ export function progressLabel(step: ChatProgress) {
     if (step.stage === 'request_classification' && step.request_type === 'work') return '已确认是工作问题';
     if (step.stage.startsWith('tool:')) {
       const parts = [label];
-      if (step.evidence_count) parts.push(`${step.evidence_count} 条新证据`);
+      if (step.evidence_count && !nonEvidenceToolStages.has(step.stage)) {
+        parts.push(`${step.evidence_count} 条新证据`);
+      }
       if (step.elapsed_ms !== undefined) parts.push(`${Math.round(step.elapsed_ms)}ms`);
       return parts.join(' · ');
     }
