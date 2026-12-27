@@ -107,6 +107,11 @@ export interface ChatProgress {
   request_type?: string;
   needs_clarification?: boolean;
   source_names?: string[];
+  tool_name?: string;
+  elapsed_ms?: number;
+  ok?: boolean;
+  error_code?: string;
+  step?: number;
 }
 
 export type AnswerPartRole = 'conclusion' | 'point' | 'analysis';
@@ -122,6 +127,7 @@ export type ChatStreamUpdate =
   | { type: 'delta'; text: string }
   | { type: 'summary'; text: string }
   | ({ type: 'part'; citations: EvidenceCitation[] } & ChatAnswerPart)
+  | { type: 'cancelled'; reason?: string }
   | { type: 'reset' };
 
 export interface AiMessage {

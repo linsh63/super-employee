@@ -16,14 +16,23 @@ interface ChatState {
   renameSession: (sessionId: string, nextTitle: string) => Promise<void>;
   deleteSession: (sessionId: string) => Promise<void>;
   sendMessage: (userId: string, content: string) => Promise<void>;
+  stopActiveTurn: (sessionId?: string | null) => void;
 }
 
 let loadSequence = 0;
 let chatEpoch = 0;
+const activeTurns = new Map<string, { controller: AbortController; teamId: string | null }>();
 
 export function clearChatSession() {
   chatEpoch += 1;
   loadSequence += 1;
+  for (const [sessionId, entry] of activeTurns) {
+    entry.controller.abort();
+    if (services.mode === 'api' && entry.teamId) {
+      void services.core.chat.cancelQuestion?.(sessionId, entry.teamId);
+    }
+  }
+  activeTurns.clear();
   useChatStore.setState(useChatStore.getInitialState());
 }
 
@@ -117,6 +126,34 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (wasLoading && loadedForUserId) await get().loadSessions(loadedForUserId,loadedForTeamId ?? undefined,{force:true});
   },
 
+  stopActiveTurn(sessionId) {
+    const targetId = sessionId ?? get().activeSessionId;
+    if (!targetId) return;
+    const active = activeTurns.get(targetId);
+    if (active) {
+      active.controller.abort();
+      if (services.mode === 'api' && active.teamId) {
+        void services.core.chat.cancelQuestion?.(targetId, active.teamId);
+      }
+      activeTurns.delete(targetId);
+    }
+    set((state) => ({
+      sessions: state.sessions.map((session) => session.id === targetId
+        ? {
+            ...session,
+            messages: session.messages.map((message) => message.isPending
+              ? {
+                  ...message,
+                  isPending: false,
+                  content: message.content || '已停止生成。',
+                  workedDuration: `Stopped after ${Math.max(1, Math.floor((Date.now() - (message.workStartedAt ?? Date.now())) / 1000))}s`,
+                }
+              : message),
+          }
+        : session),
+    }));
+  },
+
   async sendMessage(userId, rawContent) {
     const epoch = chatEpoch;
     const content = rawContent.trim();
@@ -202,10 +239,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
       }));
     };
 
+    const controller = new AbortController();
+    activeTurns.set(sessionId, { controller, teamId });
+
     void services.core.chat.askQuestion({
-      userId, sessionId, content, teamId: teamId ?? undefined,
+      userId, sessionId, content, teamId: teamId ?? undefined, signal: controller.signal,
       onUpdate(update) {
-        if (epoch !== chatEpoch) return;
+        if (epoch !== chatEpoch || controller.signal.aborted) return;
+        if (update.type === 'cancelled') return;
         if (update.type === 'title') {
           if (get().loadedForUserId !== userId || get().loadedForTeamId !== teamId) return;
           set((state) => ({
@@ -244,13 +285,28 @@ export const useChatStore = create<ChatState>((set, get) => ({
       },
     })
       .then((finalReply) => {
+        if (activeTurns.get(sessionId)?.controller === controller) activeTurns.delete(sessionId);
+        if (controller.signal.aborted) return;
         useAsyncTaskStore.getState().markCompleted(taskId);
         patchPending((message) => ({
           ...finalReply, renderKey: message.renderKey, workStartedAt: message.workStartedAt,
           numberedDraft: message.numberedDraft,
         }));
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        if (activeTurns.get(sessionId)?.controller === controller) activeTurns.delete(sessionId);
+        const isAbort = controller.signal.aborted
+          || (error instanceof DOMException && error.name === 'AbortError');
+        if (isAbort) {
+          useAsyncTaskStore.getState().markCompleted(taskId);
+          patchPending((message) => (message.isPending ? {
+            ...message,
+            isPending: false,
+            content: message.content || '已停止生成。',
+            workedDuration: `Stopped after ${Math.max(1, Math.floor((Date.now() - (message.workStartedAt ?? Date.now())) / 1000))}s`,
+          } : message));
+          return;
+        }
         useAsyncTaskStore.getState().markFailed(taskId);
         patchPending((message) => ({
           ...message, isPending: false, content: '请求暂时失败，请稍后重试。', citations: [], answerParts: [],

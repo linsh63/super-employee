@@ -10,7 +10,7 @@ type WireCitation = HarnessAnswer['citations'][number];
 type ChatFrame = Exclude<ChatStreamUpdate, { type: 'part' }>
   | { type: 'part'; text: string; citation_ids: string[]; citations: WireCitation[];
       presentation_role?: AnswerPartRole; finalized?: boolean }
-  | { type: 'done'; answer: ChatReply } | { type: 'error'; code: string };
+  | { type: 'done'; answer: ChatReply } | { type: 'cancelled'; reason?: string } | { type: 'error'; code: string };
 
 function displayCitation(reference: WireCitation): EvidenceCitation | null {
   const { display } = reference;
@@ -52,6 +52,7 @@ async function consumeChatStream(
         newline = buffer.indexOf('\n');
         if (!line.startsWith('data:')) continue;
         const frame = JSON.parse(line.slice(5)) as ChatFrame;
+        if (frame.type === 'cancelled') throw new DOMException('Cancelled', 'AbortError');
         if (frame.type === 'error') throw new Error(frame.code);
         if (frame.type === 'done') {
           answered = true;
@@ -140,16 +141,24 @@ export const chatApi: IChatService = {
   async listOnboardingPrompts() {
     return [];
   },
-  async askQuestion({ teamId, sessionId, content, onUpdate }) {
+  async askQuestion({ teamId, sessionId, content, signal, onUpdate }) {
     if (!teamId) throw new Error('请选择团队');
     const started = performance.now();
     const response = await apiResponse('/chat/ask/stream', {
       method: 'POST', body: JSON.stringify({ team_id: teamId, session_id: sessionId, content }),
       headers: { Accept: 'text/event-stream' },
+      signal,
     });
     if (!response.body) throw new Error('回答连接不可用');
     const reply = await readChatStream(response.body, onUpdate);
     return message(reply, sourceLookup(), performance.now() - started);
+  },
+  async cancelQuestion(sessionId, teamId) {
+    if (!teamId) return;
+    await apiRequest(`/chat/sessions/${encodeURIComponent(sessionId)}/cancel${scope(teamId)}`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }).catch(() => {});
   },
   async renameSession(sessionId, title, teamId) {
     if (!teamId) throw new Error('请选择团队');
