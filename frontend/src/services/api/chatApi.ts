@@ -141,11 +141,17 @@ export const chatApi: IChatService = {
   async listOnboardingPrompts() {
     return [];
   },
-  async askQuestion({ teamId, sessionId, content, signal, onUpdate }) {
+  async askQuestion({ teamId, sessionId, content, requestId, signal, onUpdate }) {
     if (!teamId) throw new Error('请选择团队');
     const started = performance.now();
     const response = await apiResponse('/chat/ask/stream', {
-      method: 'POST', body: JSON.stringify({ team_id: teamId, session_id: sessionId, content }),
+      method: 'POST',
+      body: JSON.stringify({
+        team_id: teamId,
+        session_id: sessionId,
+        content,
+        ...(requestId ? { request_id: requestId } : {}),
+      }),
       headers: { Accept: 'text/event-stream' },
       signal,
     });
@@ -153,11 +159,11 @@ export const chatApi: IChatService = {
     const reply = await readChatStream(response.body, onUpdate);
     return message(reply, sourceLookup(), performance.now() - started);
   },
-  async cancelQuestion(sessionId, teamId) {
+  async cancelQuestion(sessionId, teamId, requestId) {
     if (!teamId) return;
     await apiRequest(`/chat/sessions/${encodeURIComponent(sessionId)}/cancel${scope(teamId)}`, {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify(requestId ? { request_id: requestId } : {}),
     }).catch(() => {});
   },
   async renameSession(sessionId, title, teamId) {

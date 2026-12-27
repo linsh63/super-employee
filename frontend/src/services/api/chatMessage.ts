@@ -30,6 +30,7 @@ const steps: Record<string, string> = {
   summarizing: '提炼结论',
   citation_verification: '核对引用',
   'tool:list_authorized_projects': '查看授权项目',
+  'tool:locate_relevant_projects': '定位项目',
   'tool:search_knowledge': '检索资料',
   'tool:lookup_entity_memory': '查询语义记忆',
   'tool:read_source_section': '精读原文',

@@ -47,10 +47,11 @@ export interface IChatService {
     teamId?: string;
     sessionId: string;
     content: string;
+    requestId?: string;
     signal?: AbortSignal;
     onUpdate?: (update: ChatStreamUpdate) => void;
   }): Promise<AiMessage>;
-  cancelQuestion?(sessionId: string, teamId?: string): Promise<void>;
+  cancelQuestion?(sessionId: string, teamId?: string, requestId?: string): Promise<void>;
   renameSession(sessionId: string, title: string, teamId?: string): Promise<void>;
   deleteSession(sessionId: string, teamId?: string): Promise<void>;
 }

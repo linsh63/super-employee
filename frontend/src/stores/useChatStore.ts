@@ -21,7 +21,14 @@ interface ChatState {
 
 let loadSequence = 0;
 let chatEpoch = 0;
-const activeTurns = new Map<string, { controller: AbortController; teamId: string | null }>();
+const activeTurns = new Map<string, { controller: AbortController; teamId: string | null; requestId: string }>();
+
+function makeTurnRequestId() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `turn_${crypto.randomUUID()}`;
+  }
+  return `turn_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
 
 export function clearChatSession() {
   chatEpoch += 1;
@@ -29,7 +36,7 @@ export function clearChatSession() {
   for (const [sessionId, entry] of activeTurns) {
     entry.controller.abort();
     if (services.mode === 'api' && entry.teamId) {
-      void services.core.chat.cancelQuestion?.(sessionId, entry.teamId);
+      void services.core.chat.cancelQuestion?.(sessionId, entry.teamId, entry.requestId);
     }
   }
   activeTurns.clear();
@@ -133,7 +140,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (active) {
       active.controller.abort();
       if (services.mode === 'api' && active.teamId) {
-        void services.core.chat.cancelQuestion?.(targetId, active.teamId);
+        void services.core.chat.cancelQuestion?.(targetId, active.teamId, active.requestId);
       }
       activeTurns.delete(targetId);
     }
@@ -240,10 +247,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
     };
 
     const controller = new AbortController();
-    activeTurns.set(sessionId, { controller, teamId });
+    const requestId = makeTurnRequestId();
+    activeTurns.set(sessionId, { controller, teamId, requestId });
 
     void services.core.chat.askQuestion({
-      userId, sessionId, content, teamId: teamId ?? undefined, signal: controller.signal,
+      userId, sessionId, content, requestId, teamId: teamId ?? undefined, signal: controller.signal,
       onUpdate(update) {
         if (epoch !== chatEpoch || controller.signal.aborted) return;
         if (update.type === 'cancelled') return;
@@ -290,7 +298,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         useAsyncTaskStore.getState().markCompleted(taskId);
         patchPending((message) => ({
           ...finalReply, renderKey: message.renderKey, workStartedAt: message.workStartedAt,
-          numberedDraft: message.numberedDraft,
+          numberedDraft: undefined,
         }));
       })
       .catch((error: unknown) => {
