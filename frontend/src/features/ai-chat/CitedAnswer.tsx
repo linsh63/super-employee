@@ -82,10 +82,20 @@ export function CitedAnswer({ message, onInspect }: { message: AiMessage; onInsp
   const matches = originalParts.map((part) => part.text).join('\n\n') === message.content;
   const parts = matches ? originalParts.filter((part) => part.role !== 'analysis') : originalParts;
   const content = matches ? parts.map((part) => part.text).join('\n\n') : message.content;
-  const numbersFor = (part: AnswerPart) => part.citationIds.flatMap((id) => {
-    const number = positions.get(id);
-    return number === undefined ? [] : [number];
-  });
+  const numbersFor = (part: AnswerPart) => {
+    const seenSources = new Set<string>();
+    const nums: number[] = [];
+    for (const id of part.citationIds) {
+      const number = positions.get(id);
+      if (number === undefined) continue;
+      const citation = citations[number - 1];
+      const sourceKey = citation?.targetId || citation?.sourceTitle || id;
+      if (seenSources.has(sourceKey)) continue;
+      seenSources.add(sourceKey);
+      nums.push(number);
+    }
+    return nums;
+  };
   const Citation: MarkdownComponent = ({ node }) => {
     const props = node.properties as Element['properties'];
     const number = Number(props?.dataCitationNumber);

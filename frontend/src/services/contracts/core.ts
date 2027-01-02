@@ -25,9 +25,35 @@ import type {
  * 核心实连区服务契约（Core Contracts）
  * 后续对接 Python FastAPI 后端时，仅替换此契约对应的 ApiService 实现即可，UI 组件零改动。
  */
+export interface AuthRuntimeConfig {
+  auth_mode: 'feishu' | 'password';
+  feishu_enabled: boolean;
+  password_login_enabled: boolean;
+  feishu_app_id?: string | null;
+}
+
+export interface FeishuDeviceStartResult {
+  provider: string;
+  device_code: string;
+  user_code: string;
+  verification_url: string;
+  verification_uri_complete: string;
+  expires_in: number;
+  interval: number;
+}
+
+export interface FeishuDevicePollResult {
+  status: 'authorization_pending' | 'approved';
+  slow_down?: boolean;
+  session?: AuthSession;
+}
+
 export interface IAuthService {
   workspaceRevisions?(): Promise<{ access: number; team: number; content: number; schedule?: number }>;
   accessRevision?(): Promise<number>;
+  getAuthConfig?(): Promise<AuthRuntimeConfig>;
+  startFeishuDeviceLogin?(): Promise<FeishuDeviceStartResult>;
+  pollFeishuDeviceLogin?(deviceCode: string): Promise<FeishuDevicePollResult>;
   listDemoUsers(): Promise<UserProfile[]>;
   bootstrapSession(preferredRoleId?: string): Promise<AuthSession | null>;
   switchDemoUser(userId: string): Promise<AuthSession>;
@@ -47,8 +73,11 @@ export interface IChatService {
     teamId?: string;
     sessionId: string;
     content: string;
+    requestId?: string;
+    signal?: AbortSignal;
     onUpdate?: (update: ChatStreamUpdate) => void;
   }): Promise<AiMessage>;
+  cancelQuestion?(sessionId: string, teamId?: string, requestId?: string): Promise<void>;
   renameSession(sessionId: string, title: string, teamId?: string): Promise<void>;
   deleteSession(sessionId: string, teamId?: string): Promise<void>;
 }

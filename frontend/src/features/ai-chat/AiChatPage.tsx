@@ -63,6 +63,7 @@ export function AiChatPage() {
     renameSession,
     deleteSession,
     sendMessage,
+    stopActiveTurn,
   } = useChatStore();
   const {
     tier,
@@ -137,6 +138,10 @@ export function AiChatPage() {
   const activeSession = useMemo(
     () => sessions.find((s) => s.id === activeSessionId) ?? null,
     [sessions, activeSessionId],
+  );
+  const hasPendingTurn = useMemo(
+    () => Boolean(activeSession?.messages.some((m) => m.isPending)),
+    [activeSession],
   );
 
   // 汇总当前会话的所有引用来源（按 id 去重）
@@ -921,19 +926,35 @@ export function AiChatPage() {
                     className="max-h-40 flex-1 resize-none bg-transparent py-1 pl-1 text-[14.5px] leading-[1.5] text-primary outline-none placeholder:text-tertiary"
                   />
 
-                  <Button
-                    variant="solid"
-                    color={draft.trim() ? 'primary' : 'secondary'}
-                    size="md"
-                    uniform
-                    pill
-                    disabled={!draft.trim() || !canSend}
-                    aria-label="发送"
-                    onClick={handleSend}
-                    className="shrink-0"
-                  >
-                    <ArrowUp className="size-[17px]" />
-                  </Button>
+                  {hasPendingTurn ? (
+                    <Button
+                      variant="solid"
+                      color="primary"
+                      size="md"
+                      uniform
+                      pill
+                      aria-label="停止生成"
+                      title="停止生成"
+                      onClick={() => stopActiveTurn(activeSessionId)}
+                      className="shrink-0"
+                    >
+                      <span className="block size-2.5 rounded-[2px] bg-current" />
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="solid"
+                      color={draft.trim() ? 'primary' : 'secondary'}
+                      size="md"
+                      uniform
+                      pill
+                      disabled={!draft.trim() || !canSend}
+                      aria-label="发送"
+                      onClick={handleSend}
+                      className="shrink-0"
+                    >
+                      <ArrowUp className="size-[17px]" />
+                    </Button>
+                  )}
                 </div>
               </div>
               </>
@@ -966,19 +987,35 @@ export function AiChatPage() {
                     className="max-h-40 flex-1 resize-none bg-transparent py-1 pl-1 text-[14.5px] leading-[1.5] text-primary outline-none placeholder:text-tertiary"
                   />
 
-                  <Button
-                    variant="solid"
-                    color={draft.trim() ? 'primary' : 'secondary'}
-                    size="md"
-                    uniform
-                    pill
-                    disabled={!draft.trim() || !canSend}
-                    aria-label="发送"
-                    onClick={handleSend}
-                    className="shrink-0"
-                  >
-                    <ArrowUp className="size-[17px]" />
-                  </Button>
+                  {hasPendingTurn ? (
+                    <Button
+                      variant="solid"
+                      color="primary"
+                      size="md"
+                      uniform
+                      pill
+                      aria-label="停止生成"
+                      title="停止生成"
+                      onClick={() => stopActiveTurn(activeSessionId)}
+                      className="shrink-0"
+                    >
+                      <span className="block size-2.5 rounded-[2px] bg-current" />
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="solid"
+                      color={draft.trim() ? 'primary' : 'secondary'}
+                      size="md"
+                      uniform
+                      pill
+                      disabled={!draft.trim() || !canSend}
+                      aria-label="发送"
+                      onClick={handleSend}
+                      className="shrink-0"
+                    >
+                      <ArrowUp className="size-[17px]" />
+                    </Button>
+                  )}
                 </div>
               </div>
             )}

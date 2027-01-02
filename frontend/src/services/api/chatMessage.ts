@@ -29,13 +29,47 @@ const steps: Record<string, string> = {
   answer_generation: '整理回答',
   summarizing: '提炼结论',
   citation_verification: '核对引用',
+  'tool:list_authorized_projects': '查看授权项目',
+  'tool:locate_relevant_projects': '定位项目',
+  'tool:search_knowledge': '检索资料',
+  'tool:lookup_entity_memory': '查询语义记忆',
+  'tool:read_source_section': '精读原文',
+  'tool:list_stale_docs': '检查待更新文档',
+  'tool:propose_doc_revision': '起草文档修订',
 };
 
+const hiddenStages = new Set([
+  'tool:load_skill',
+  'tool:ask_clarification',
+  'tool:reply_conversational',
+  'tool:report_insufficient_evidence',
+  'tool:report_pending_confirmation',
+  'grounding_guard',
+]);
+
+const evidenceToolStages = new Set([
+  'tool:search_knowledge',
+]);
+
+export function isVisibleProgressStep(step: ChatProgress) {
+  if (step.status === 'skipped' || hiddenStages.has(step.stage)) return false;
+  return Boolean(steps[step.stage] || step.stage.startsWith('tool:'));
+}
+
 export function progressLabel(step: ChatProgress) {
-  const label = steps[step.stage] ?? '处理请求';
+  const label = steps[step.stage] ?? (step.tool_name ? `调用工具 ${step.tool_name}` : '处理请求');
   if (step.source_names?.length) return `读取 ${step.source_names.join('、')}`;
+  if (step.status === 'failed' && step.stage.startsWith('tool:')) {
+    return `${label} · 已降级处理`;
+  }
   if (step.status === 'completed') {
     if (step.stage === 'request_classification' && step.request_type === 'work') return '已确认是工作问题';
+    if (step.stage.startsWith('tool:')) {
+      if (evidenceToolStages.has(step.stage) && step.evidence_count) {
+        return `${label} · ${step.evidence_count} 条证据`;
+      }
+      return label;
+    }
     if (step.evidence_count !== undefined) return `${label} · ${step.evidence_count} 条证据`;
     if (step.project_count !== undefined) return `${label} · ${step.project_count} 个项目范围`;
   }
@@ -53,9 +87,10 @@ export function dateLabel(value: string | null) {
 export function toMessage(result: Omit<HarnessAnswer, 'conversation_id'>, citations: EvidenceCitation[], elapsed: number): AiMessage {
   const visible = new Set(citations.map((citation) => citation.id));
   const timeline = result.timeline?.filter((event) => event.citation_ids.some((id) => visible.has(id)));
-  const completed = result.processing_steps
-    ?.filter((step) => step.status === 'completed' && steps[step.stage])
+  const rawCompleted = result.processing_steps
+    ?.filter((step) => step.status === 'completed' && isVisibleProgressStep(step))
     .map(progressLabel);
+  const completed = rawCompleted?.filter((label, index) => index === 0 || label !== rawCompleted[index - 1]);
   return {
     id: result.run_id,
     role: 'assistant',

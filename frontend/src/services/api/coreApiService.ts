@@ -1,6 +1,12 @@
 import { chatApi } from '@/services/api/chatApi';
 import { scheduledApi } from '@/services/api/scheduledApi';
-import type { ICoreServices, ProjectCreateInput } from '@/services/contracts/core';
+import type {
+  AuthRuntimeConfig,
+  FeishuDevicePollResult,
+  FeishuDeviceStartResult,
+  ICoreServices,
+  ProjectCreateInput,
+} from '@/services/contracts/core';
 import { ApiError, apiRequest, clearStoredAuth, getStoredToken, setStoredAuth } from '@/services/api/httpClient';
 import type {
   ProjectDataSource,
@@ -65,6 +71,45 @@ export const coreApiService: ICoreServices = {
     },
     async accessRevision() {
       return (await apiRequest<{ revision: number }>('/auth/access-revision')).revision;
+    },
+    async getAuthConfig(): Promise<AuthRuntimeConfig> {
+      return apiRequest<AuthRuntimeConfig>('/auth/config', { cache: 'no-store' });
+    },
+    async startFeishuDeviceLogin(): Promise<FeishuDeviceStartResult> {
+      const res = await apiRequest<{ ok: boolean; data?: FeishuDeviceStartResult; error?: { message?: string } }>(
+        '/auth/feishu/device/start',
+        { method: 'POST', body: JSON.stringify({ label: 'knowledger-web' }) },
+      );
+      if (!res.ok || !res.data) {
+        throw new Error(res.error?.message || '无法发起飞书登录，请确认服务端已配置飞书应用。');
+      }
+      return res.data;
+    },
+    async pollFeishuDeviceLogin(deviceCode: string): Promise<FeishuDevicePollResult> {
+      const res = await apiRequest<{
+        ok: boolean;
+        data?: { status: string; slow_down?: boolean; access_token?: string };
+        error?: { message?: string };
+      }>('/auth/feishu/device/token', {
+        method: 'POST',
+        body: JSON.stringify({ device_code: deviceCode }),
+      });
+      if (!res.ok || !res.data) {
+        throw new Error(res.error?.message || '飞书登录验证失败');
+      }
+      if (res.data.status !== 'approved' || !res.data.access_token) {
+        return { status: 'authorization_pending', slow_down: Boolean(res.data.slow_down) };
+      }
+      const token = res.data.access_token;
+      setStoredAuth(token, '');
+      try {
+        const user = await currentUser();
+        setStoredAuth(token, user.id);
+        return { status: 'approved', session: { token, user } };
+      } catch (error) {
+        clearStoredAuth();
+        throw error;
+      }
     },
     async listDemoUsers() {
       return [];
